@@ -44,6 +44,7 @@ public static class CliApp
                 "rough-cut" => RoughCut(args[1..], stdout, stderr),
                 "export" => Export(args[1..], stdout, stderr),
                 "transcribe" => Transcribe(args[1..], stdout, stderr),
+                "ingest" => Ingest(args[1..], stdout, stderr),
                 "log" => Log(args[1..], stdout, stderr),
                 "mcp" => Mcp(args[1..], stdout),
                 _ => Unknown(args[0], stderr),
@@ -304,6 +305,9 @@ public static class CliApp
         return 0;
     }
 
+    private static int Ingest(string[] args, TextWriter stdout, TextWriter stderr) =>
+        IngestStaging.Run(args, stdout, stderr);
+
     private static int Log(string[] args, TextWriter stdout, TextWriter stderr)
     {
         var options = Options.Parse(args);
@@ -475,6 +479,7 @@ public static class CliApp
               rough-cut <projectId> [--take <id>]     Run the automatic first pass; creates reviewable proposals
               export <projectId> [--take <id>]        Render the accepted plan [--profile youtube|shorts|linkedin|x] [--out <file>]
               transcribe <projectId> --take <id>      Local transcription with whisper.cpp [--model ggml-base] [--language en]
+              ingest <projectId> --take <id>          Fold the shell hook staging file into the event log
               log <projectId> --take <id>             Append an event to the log [--kind command] [--command "..."] [--exit 0]
               mcp                                     Run the MCP server on stdio for Claude Code, Codex, Cursor, ...
 
