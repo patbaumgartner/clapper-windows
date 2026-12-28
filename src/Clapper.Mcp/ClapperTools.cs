@@ -1,0 +1,605 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Clapper.Core.Domain;
+using Clapper.Core.Editing;
+using Clapper.Core.Export;
+using Clapper.Core.Runtime;
+using Clapper.Core.Stats;
+using Clapper.Core.Storage;
+
+namespace Clapper.Mcp;
+
+/// <summary>
+/// Builds the full Clapper tool surface. Every tool works on plain files through
+/// <see cref="ProjectStore"/>, so an agent and the desktop app always see the same data.
+/// </summary>
+public static class ClapperTools
+{
+    /// <summary>Instructions shown to agents when they connect.</summary>
+    public const string Instructions = """
+        Clapper records coding tutorials on Windows and keeps an event log of what happened while you recorded.
+        Workflow: list_projects, then get_transcript and get_event_log to understand a take, then propose edits
+        (propose_cut, propose_speed_up, propose_zoom, propose_blur, propose_chapter) or run rough_cut for an
+        automatic first pass. Every proposal waits for the user to accept it in the app - never apply anything
+        yourself. export_video renders the accepted plan. Secrets in the event log are masked before they reach disk.
+        """;
+
+    public static IReadOnlyList<Tool> BuildAll(ProjectStore store, FfmpegExporter exporter)
+    {
+        var ctx = new Context(store, exporter);
+        return
+        [
+            new Tool("list_projects", "Lists every Clapper project with its id, name and take count.",
+                ToolArgs.ObjectSchema(), ctx.ListProjects),
+            new Tool("get_project", "Project details: takes with durations and status, plus headline stats.",
+                ToolArgs.ObjectSchema(("projectId", ToolArgs.StringProperty("Project id from list_projects.", required: true), true)),
+                ctx.GetProject),
+            new Tool("get_transcript", "Word-timed transcript of a take (or the only take). Words carry start/end seconds.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take.", required: false), false)),
+                ctx.GetTranscript),
+            new Tool("get_event_log", "What happened during the recording: terminal commands with exit codes, focus changes, typing and click counts, markers. Secrets are already masked.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take.", required: false), false),
+                    ("kind", ToolArgs.StringProperty("Only this event kind: command, focus, typing, click, marker, note.", required: false), false),
+                    ("since", ToolArgs.NumberProperty("Only events at or after this second."), false),
+                    ("until", ToolArgs.NumberProperty("Only events before this second."), false)),
+                ctx.GetEventLog),
+            new Tool("list_proposals", "Edit proposals for a project, newest first. status: proposed, accepted or rejected.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
+                    ("status", ToolArgs.StringProperty("Filter by status.", required: false), false)),
+                ctx.ListProposals),
+            new Tool("propose_cut", "Proposes removing a time range from a take. The user must accept it before anything changes.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
+                    ("takeId", ToolArgs.StringProperty("Take id.", required: true), true),
+                    ("start", ToolArgs.NumberProperty("Start seconds in the take.", required: true), true),
+                    ("end", ToolArgs.NumberProperty("End seconds in the take.", required: true), true),
+                    ("reason", ToolArgs.StringProperty("Why this cut helps; shown to the user.", required: true), true)),
+                ctx.ProposeCut),
+            new Tool("propose_speed_up", "Proposes playing a range faster instead of cutting it - the right move for builds and test runs, because viewers still see them finish.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
+                    ("takeId", ToolArgs.StringProperty("Take id.", required: true), true),
+                    ("start", ToolArgs.NumberProperty("Start seconds.", required: true), true),
+                    ("end", ToolArgs.NumberProperty("End seconds.", required: true), true),
+                    ("speed", ToolArgs.NumberProperty("Playback speed, e.g. 4 for 4x. Defaults to 4."), false),
+                    ("reason", ToolArgs.StringProperty("Why; shown to the user.", required: true), true)),
+                ctx.ProposeSpeedUp),
+            new Tool("propose_zoom", "Proposes zooming into a frame region while a range plays - e.g. onto the line of code being typed.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
+                    ("takeId", ToolArgs.StringProperty("Take id.", required: true), true),
+                    ("start", ToolArgs.NumberProperty("Start seconds.", required: true), true),
+                    ("end", ToolArgs.NumberProperty("End seconds.", required: true), true),
+                    ("x", ToolArgs.NumberProperty("Region left edge, 0..1 of frame width.", required: true), true),
+                    ("y", ToolArgs.NumberProperty("Region top edge, 0..1 of frame height.", required: true), true),
+                    ("width", ToolArgs.NumberProperty("Region width, 0..1.", required: true), true),
+                    ("height", ToolArgs.NumberProperty("Region height, 0..1.", required: true), true),
+                    ("reason", ToolArgs.StringProperty("Why; shown to the user.", required: true), true)),
+                ctx.ProposeZoom),
+            new Tool("propose_blur", "Proposes blurring a frame region - e.g. an API key or password visible on screen.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
+                    ("takeId", ToolArgs.StringProperty("Take id.", required: true), true),
+                    ("start", ToolArgs.NumberProperty("Start seconds.", required: true), true),
+                    ("end", ToolArgs.NumberProperty("End seconds.", required: true), true),
+                    ("x", ToolArgs.NumberProperty("Region left edge, 0..1.", required: true), true),
+                    ("y", ToolArgs.NumberProperty("Region top edge, 0..1.", required: true), true),
+                    ("width", ToolArgs.NumberProperty("Region width, 0..1.", required: true), true),
+                    ("height", ToolArgs.NumberProperty("Region height, 0..1.", required: true), true),
+                    ("reason", ToolArgs.StringProperty("Why; shown to the user.", required: true), true)),
+                ctx.ProposeBlur),
+            new Tool("propose_chapter", "Proposes a chapter marker at a point in time.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
+                    ("takeId", ToolArgs.StringProperty("Take id.", required: true), true),
+                    ("at", ToolArgs.NumberProperty("Chapter time in seconds.", required: true), true),
+                    ("title", ToolArgs.StringProperty("Chapter title.", required: true), true)),
+                ctx.ProposeChapter),
+            new Tool("accept_proposal", "Accepts a proposal so it becomes part of the render plan. Use after the user agrees, never on your own.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
+                    ("proposalId", ToolArgs.StringProperty("Proposal id from list_proposals.", required: true), true)),
+                ctx.AcceptProposal),
+            new Tool("reject_proposal", "Rejects a proposal; it is kept for audit and never rendered.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
+                    ("proposalId", ToolArgs.StringProperty("Proposal id.", required: true), true)),
+                ctx.RejectProposal),
+            new Tool("rough_cut", "Runs the built-in first pass over a take: removes filler words, pauses, dead air, doubled words and detected restarts, and speeds up build and test runs instead of cutting them. Results are proposals; set autoApprove only when the user explicitly asked for no review.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take.", required: false), false),
+                    ("autoApprove", ToolArgs.StringProperty("Set to \"true\" to accept every proposal immediately. Default false.", required: false), false)),
+                ctx.RoughCut),
+            new Tool("flag_retake", "Marks a point in the take as the start or end of a retake the user flagged while recording. A start/end pair becomes a cut proposal through rough_cut.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
+                    ("takeId", ToolArgs.StringProperty("Take id.", required: true), true),
+                    ("time", ToolArgs.NumberProperty("Seconds in the take.", required: true), true),
+                    ("phase", ToolArgs.StringProperty("\"start\" or \"end\".", required: true), true)),
+                ctx.FlagRetake),
+            new Tool("get_stats", "Recorded time, proposal counts and estimated saved time for a project.",
+                ToolArgs.ObjectSchema(("projectId", ToolArgs.StringProperty("Project id.", required: true), true)),
+                ctx.GetStats),
+            new Tool("list_export_profiles", "Export targets: youtube, shorts, linkedin, x with their resolutions.",
+                ToolArgs.ObjectSchema(), Context.ListExportProfiles),
+            new Tool("export_video", "Renders the accepted edit plan of a take into a final video with ffmpeg. Requires the take to have a recorded video file and ffmpeg on PATH.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take.", required: false), false),
+                    ("profile", ToolArgs.StringProperty("youtube, shorts, linkedin or x. Defaults to youtube.", required: false), false),
+                    ("outputPath", ToolArgs.StringProperty("Where to write the file; defaults into the project's exports folder.", required: false), false)),
+                ctx.ExportVideo),
+            new Tool("get_frame", "Extracts one frame at a time into a PNG so you can look at what is on screen before proposing a zoom or blur.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take.", required: false), false),
+                    ("time", ToolArgs.NumberProperty("Seconds into the take.", required: true), true),
+                    ("outputPath", ToolArgs.StringProperty("PNG path; defaults next to the take's video file.", required: false), false)),
+                ctx.GetFrame),
+        ];
+    }
+
+    private sealed class Context(ProjectStore store, FfmpegExporter exporter)
+    {
+        public ProjectStore Store { get; } = store;
+        public FfmpegExporter Exporter { get; } = exporter;
+
+        // ------------------------------------------------------------- reading
+
+        public ToolOutcome ListProjects(JsonNode? args)
+        {
+            var projects = Store.ListProjects();
+            if (projects.Count == 0)
+            {
+                return ToolOutcome.Ok($"No projects yet in {Store.RootDirectory}. Create one with the Clapper app or `clapper new`.");
+            }
+
+            var lines = projects.Select(p => $"{p.Id}  {p.Name}  ({p.TakeCount} take{(p.TakeCount == 1 ? string.Empty : "s")}, updated {p.UpdatedAt:yyyy-MM-dd HH:mm})");
+            return ToolOutcome.Ok(string.Join('\n', lines));
+        }
+
+        public ToolOutcome GetProject(JsonNode? args)
+        {
+            var project = RequireProject(ToolArgs.GetString(args, "projectId"));
+            var takes = Store.ListTakes(project.Id);
+            var proposals = Store.ListProposals(project.Id);
+            var stats = ProjectStats.Compute(takes, proposals);
+
+            var payload = new JsonObject
+            {
+                ["id"] = project.Id,
+                ["name"] = project.Name,
+                ["createdAt"] = project.CreatedAt.ToString("O"),
+                ["takes"] = new JsonArray(takes.Select(t => (JsonNode)(new JsonObject
+                {
+                    ["id"] = t.Id,
+                    ["title"] = t.Title,
+                    ["durationSeconds"] = t.DurationSeconds,
+                    ["status"] = t.Status.ToString(),
+                    ["hasVideo"] = !string.IsNullOrEmpty(t.VideoFile),
+                    ["sourceWidth"] = t.SourceWidth,
+                    ["sourceHeight"] = t.SourceHeight,
+                })).ToArray()),
+                ["stats"] = new JsonObject
+                {
+                    ["recordedSeconds"] = stats.RecordedSeconds,
+                    ["proposed"] = stats.ProposedCount,
+                    ["accepted"] = stats.AcceptedCount,
+                    ["rejected"] = stats.RejectedCount,
+                    ["estimatedSavedSeconds"] = stats.EstimatedSavedSeconds,
+                },
+            };
+
+            return ToolOutcome.Ok(payload.ToJsonString());
+        }
+
+        public ToolOutcome GetTranscript(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+            var transcript = Store.LoadTranscript(project.Id, take.Id)
+                ?? throw new ToolParameterException($"Take '{take.Id}' has no transcript yet.");
+
+            var words = transcript.Words.Select(w => new JsonObject
+            {
+                ["start"] = w.Start,
+                ["end"] = w.End,
+                ["text"] = w.Text,
+            });
+
+            var payload = new JsonObject
+            {
+                ["projectId"] = project.Id,
+                ["takeId"] = take.Id,
+                ["language"] = transcript.Language,
+                ["hasWordTimings"] = transcript.HasWordTimings,
+                ["words"] = new JsonArray(words.ToArray()),
+            };
+
+            return ToolOutcome.Ok(payload.ToJsonString());
+        }
+
+        public ToolOutcome GetEventLog(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+            var events = Store.LoadEvents(project.Id, take.Id);
+
+            var kindFilter = ToolArgs.GetStringOrNull(args, "kind");
+            if (kindFilter is not null && Enum.TryParse<EventKind>(kindFilter, ignoreCase: true, out var kind))
+            {
+                events = events.Where(e => e.Kind == kind).ToList();
+            }
+
+            var since = ToolArgs.GetDoubleOrNull(args, "since");
+            if (since is { } s)
+            {
+                events = events.Where(e => e.T >= s).ToList();
+            }
+
+            var until = ToolArgs.GetDoubleOrNull(args, "until");
+            if (until is { } u)
+            {
+                events = events.Where(e => e.T < u).ToList();
+            }
+
+            var lineList = events.Select(e =>
+            {
+                var parts = new List<string> { $"{e.T:0.0}s", e.Kind.ToString().ToLowerInvariant() };
+                if (e.Command is not null) parts.Add($"cmd=\"{e.Command}\"");
+                if (e.ExitCode is { } code) parts.Add($"exit={code}");
+                if (e.DurationMs is { } ms) parts.Add($"{ms / 1000.0:0.0}s");
+                if (e.App is not null) parts.Add($"app={e.App}");
+                if (e.WindowTitle is not null) parts.Add($"window=\"{e.WindowTitle}\"");
+                if (e.File is not null) parts.Add($"file={e.File}" + (e.Line is { } line ? $":{line}" : string.Empty));
+                if (e.CharCount is { } chars) parts.Add($"typed={chars}");
+                if (e.Count is { } count) parts.Add($"clicks={count}");
+                if (e.Label is not null) parts.Add($"label={e.Label}" + (e.Text is not null ? $"/{e.Text}" : string.Empty));
+                if (e.Text is not null && e.Label is null) parts.Add($"\"{e.Text}\"");
+                return string.Join(' ', parts);
+            }).ToList();
+
+            return ToolOutcome.Ok(lineList.Count == 0
+                ? "No events in this range."
+                : string.Join('\n', lineList));
+        }
+
+        public ToolOutcome ListProposals(JsonNode? args)
+        {
+            var project = RequireProject(ToolArgs.GetString(args, "projectId"));
+            var statusFilter = ToolArgs.GetStringOrNull(args, "status");
+            EditStatus? status = null;
+            if (statusFilter is not null)
+            {
+                if (!Enum.TryParse<EditStatus>(statusFilter, ignoreCase: true, out var parsed))
+                {
+                    throw new ToolParameterException($"Unknown status '{statusFilter}'. Use proposed, accepted or rejected.");
+                }
+
+                status = parsed;
+            }
+
+            var proposals = Store.ListProposals(project.Id, status);
+            if (proposals.Count == 0)
+            {
+                return ToolOutcome.Ok("No proposals.");
+            }
+
+            var lines = proposals
+                .OrderByDescending(p => p.CreatedAt)
+                .Select(p => $"{p.Id}  [{p.Status}]  {p.Kind}  {p.TakeId}  {p.Start:0.0}-{p.End:0.0}s  {p.Reason}");
+            return ToolOutcome.Ok(string.Join('\n', lines));
+        }
+
+        // ------------------------------------------------------------- proposing
+
+        public ToolOutcome ProposeCut(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+            var start = ToolArgs.GetDouble(args, "start");
+            var end = ToolArgs.GetDouble(args, "end");
+            var reason = ToolArgs.GetString(args, "reason");
+            var proposal = SaveProposal(project, take, EditKind.Cut, start, end, reason);
+            return ToolOutcome.Ok($"Proposed cut {proposal.Start:0.0}-{proposal.End:0.0}s in {take.Id}: {reason}. The user will see it as '{proposal.Id}' and decides.");
+        }
+
+        public ToolOutcome ProposeSpeedUp(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+            var start = ToolArgs.GetDouble(args, "start");
+            var end = ToolArgs.GetDouble(args, "end");
+            var speed = ToolArgs.GetDoubleOrNull(args, "speed") ?? 4.0;
+            var reason = ToolArgs.GetString(args, "reason");
+
+            if (speed <= 1.0 || speed > 16.0)
+            {
+                throw new ToolParameterException("Speed must be between 1 (exclusive) and 16.");
+            }
+
+            var proposal = SaveProposal(project, take, EditKind.SpeedUp, start, end, reason);
+            proposal.Speed = speed;
+            Store.SaveProposal(project.Id, proposal);
+            return ToolOutcome.Ok($"Proposed {speed:0.#}x speed-up {proposal.Start:0.0}-{proposal.End:0.0}s: {reason}. Awaiting the user.");
+        }
+
+        public ToolOutcome ProposeZoom(JsonNode? args) => ProposeRegion(args, EditKind.Zoom);
+
+        public ToolOutcome ProposeBlur(JsonNode? args) => ProposeRegion(args, EditKind.Blur);
+
+        private ToolOutcome ProposeRegion(JsonNode? args, EditKind kind)
+        {
+            var (project, take) = ResolveTake(args);
+            var start = ToolArgs.GetDouble(args, "start");
+            var end = ToolArgs.GetDouble(args, "end");
+            var region = new EditRegion(
+                ToolArgs.GetDouble(args, "x"),
+                ToolArgs.GetDouble(args, "y"),
+                ToolArgs.GetDouble(args, "width"),
+                ToolArgs.GetDouble(args, "height"));
+            var reason = ToolArgs.GetString(args, "reason");
+
+            var proposal = SaveProposal(project, take, kind, start, end, reason);
+            proposal.Region = region.Clamped();
+            Store.SaveProposal(project.Id, proposal);
+            return ToolOutcome.Ok($"Proposed {kind.ToString().ToLowerInvariant()} {proposal.Start:0.0}-{proposal.End:0.0}s: {reason}. Awaiting the user.");
+        }
+
+        public ToolOutcome ProposeChapter(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+            var at = ToolArgs.GetDouble(args, "at");
+            var title = ToolArgs.GetString(args, "title");
+
+            var proposal = SaveProposal(project, take, EditKind.Chapter, at, at, $"chapter: {title}");
+            proposal.Text = title;
+            Store.SaveProposal(project.Id, proposal);
+            return ToolOutcome.Ok($"Proposed chapter \"{title}\" at {at:0.0}s. Awaiting the user.");
+        }
+
+        public ToolOutcome AcceptProposal(JsonNode? args)
+        {
+            var project = RequireProject(ToolArgs.GetString(args, "projectId"));
+            var proposalId = ToolArgs.GetString(args, "proposalId");
+            var proposal = Store.LoadProposal(project.Id, proposalId)
+                ?? throw new ToolParameterException($"Proposal '{proposalId}' not found.");
+
+            if (proposal.Status == EditStatus.Accepted)
+            {
+                return ToolOutcome.Ok($"Proposal '{proposalId}' is already accepted.");
+            }
+
+            Store.SetProposalStatus(project.Id, proposalId, EditStatus.Accepted);
+            return ToolOutcome.Ok($"Accepted '{proposalId}' ({proposal.Kind}: {proposal.Reason}). It is now part of the render plan.");
+        }
+
+        public ToolOutcome RejectProposal(JsonNode? args)
+        {
+            var project = RequireProject(ToolArgs.GetString(args, "projectId"));
+            var proposalId = ToolArgs.GetString(args, "proposalId");
+            if (Store.LoadProposal(project.Id, proposalId) is null)
+            {
+                throw new ToolParameterException($"Proposal '{proposalId}' not found.");
+            }
+
+            Store.SetProposalStatus(project.Id, proposalId, EditStatus.Rejected);
+            return ToolOutcome.Ok($"Rejected '{proposalId}'. It will never be rendered.");
+        }
+
+        // ------------------------------------------------------------- rough cut
+
+        public ToolOutcome RoughCut(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+            var transcript = Store.LoadTranscript(project.Id, take.Id)
+                ?? throw new ToolParameterException($"Take '{take.Id}' has no transcript yet. Transcribe it first.");
+            var events = Store.LoadEvents(project.Id, take.Id);
+
+            var proposals = RoughCutEngine.Propose(take.Id, transcript, events, take.DurationSeconds);
+            Store.ReplaceProposals(project.Id, take.Id, proposals);
+
+            var autoApprove = string.Equals(ToolArgs.GetStringOrNull(args, "autoApprove"), "true", StringComparison.OrdinalIgnoreCase);
+            var accepted = 0;
+            if (autoApprove)
+            {
+                foreach (var proposal in proposals)
+                {
+                    Store.SetProposalStatus(project.Id, proposal.Id, EditStatus.Accepted);
+                    accepted++;
+                }
+            }
+
+            var savedSeconds = proposals
+                .Where(p => p.Kind == EditKind.Cut)
+                .Sum(p => p.End - p.Start);
+
+            var lines = new List<string>
+            {
+                string.Format(CultureInfo.InvariantCulture,
+                    "Rough cut found {0} proposal{1} and would save about {2:0.0}s.",
+                    proposals.Count, proposals.Count == 1 ? string.Empty : "s", savedSeconds),
+            };
+            foreach (var proposal in proposals)
+            {
+                lines.Add(string.Format(CultureInfo.InvariantCulture,
+                    "- {0}: {1} {2:0.0}-{3:0.0}s — {4}",
+                    proposal.Id, proposal.Kind, proposal.Start, proposal.End, proposal.Reason));
+            }
+
+            if (autoApprove)
+            {
+                lines.Add(string.Format(CultureInfo.InvariantCulture, "All {0} accepted as the user requested.", accepted));
+            }
+            else
+            {
+                lines.Add("The user reviews each one in the Clapper app; nothing changes until they accept.");
+            }
+
+            return ToolOutcome.Ok(string.Join('\n', lines));
+        }
+
+        public ToolOutcome FlagRetake(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+            var time = ToolArgs.GetDouble(args, "time");
+            var phase = ToolArgs.GetString(args, "phase").ToLowerInvariant();
+            if (phase is not ("start" or "end"))
+            {
+                throw new ToolParameterException("Phase must be \"start\" or \"end\".");
+            }
+
+            var writer = Store.OpenEventLog(project.Id, take.Id);
+            writer.Append(new EventRecord { T = time, Kind = EventKind.Marker, Label = "retake", Text = phase });
+            return ToolOutcome.Ok($"Flagged retake {phase} at {time:0.0}s in {take.Id}. Run rough_cut to get the cut proposal.");
+        }
+
+        // ------------------------------------------------------------- exporting
+
+        public ToolOutcome GetStats(JsonNode? args)
+        {
+            var project = RequireProject(ToolArgs.GetString(args, "projectId"));
+            var takes = Store.ListTakes(project.Id);
+            var stats = ProjectStats.Compute(takes, Store.ListProposals(project.Id));
+            return ToolOutcome.Ok(new JsonObject
+            {
+                ["takes"] = stats.TakeCount,
+                ["recordedSeconds"] = stats.RecordedSeconds,
+                ["proposed"] = stats.ProposedCount,
+                ["accepted"] = stats.AcceptedCount,
+                ["rejected"] = stats.RejectedCount,
+                ["cutSeconds"] = stats.CutSeconds,
+                ["speedUpSavingsSeconds"] = stats.SpeedUpSavingsSeconds,
+                ["estimatedSavedSeconds"] = stats.EstimatedSavedSeconds,
+            }.ToJsonString());
+        }
+
+        public static ToolOutcome ListExportProfiles(JsonNode? args)
+        {
+            var lines = ExportProfile.All.Select(p => $"{p.Id}: {p.DisplayName} — {p.Description}");
+            return ToolOutcome.Ok(string.Join('\n', lines));
+        }
+
+        public ToolOutcome ExportVideo(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+            if (string.IsNullOrEmpty(take.VideoFile))
+            {
+                throw new ToolParameterException($"Take '{take.Id}' has no recorded video file yet.");
+            }
+
+            var videoPath = Path.IsPathRooted(take.VideoFile)
+                ? take.VideoFile
+                : Path.Combine(Store.TakeDirectory(project.Id, take.Id), take.VideoFile);
+            if (!File.Exists(videoPath))
+            {
+                throw new ToolParameterException($"Video file '{videoPath}' does not exist.");
+            }
+
+            var profile = ExportProfile.FromId(ToolArgs.GetStringOrNull(args, "profile") ?? "youtube");
+
+            var source = Exporter.Probe(videoPath);
+            var plan = TimelineCompiler.Compile(take.Id, take.DurationSeconds, Store.LoadPlan(project.Id));
+            if (plan.Count == 0)
+            {
+                // No accepted edits: re-encode the whole take so the profile still applies.
+                plan = [new RenderSegment(take.Id, 0, source.DurationSeconds ?? take.DurationSeconds, 1.0, null, null)];
+            }
+
+            var outputPath = ToolArgs.GetStringOrNull(args, "outputPath")
+                ?? Path.Combine(Store.ExportsDirectory(project.Id), $"{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}-{profile.Id}.mp4");
+
+            var result = Exporter.Export(videoPath, plan, profile, outputPath, source);
+            if (!result.Success)
+            {
+                return ToolOutcome.Fail($"ffmpeg failed (exit {result.ExitCode}): {Trim(result.StdErr)}");
+            }
+
+            take.Status = TakeStatus.Exported;
+            Store.SaveTake(project.Id, take);
+
+            return ToolOutcome.Ok($"Exported {plan.Count} segment(s) to {outputPath} as {profile.DisplayName}.");
+        }
+
+        public ToolOutcome GetFrame(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+            if (string.IsNullOrEmpty(take.VideoFile))
+            {
+                throw new ToolParameterException($"Take '{take.Id}' has no recorded video file yet.");
+            }
+
+            var videoPath = Path.IsPathRooted(take.VideoFile)
+                ? take.VideoFile
+                : Path.Combine(Store.TakeDirectory(project.Id, take.Id), take.VideoFile);
+            var time = ToolArgs.GetDouble(args, "time");
+            var outputPath = ToolArgs.GetStringOrNull(args, "outputPath")
+                ?? Path.Combine(Path.GetDirectoryName(videoPath)!, $"frame-{time:0.0}s.png".Replace(',', '.'));
+
+            var result = Exporter.ExtractFrame(videoPath, time, outputPath);
+            return result.Success
+                ? ToolOutcome.Ok($"Frame at {time:0.0}s saved to {outputPath}.")
+                : ToolOutcome.Fail($"ffmpeg failed (exit {result.ExitCode}): {Trim(result.StdErr)}");
+        }
+
+        // ------------------------------------------------------------- helpers
+
+        private Project RequireProject(string projectId) =>
+            Store.LoadProject(projectId)
+                ?? throw new ToolParameterException($"Project '{projectId}' not found. Use list_projects for the ids.");
+
+        private (Project Project, TakeMeta Take) ResolveTake(JsonNode? args)
+        {
+            var project = RequireProject(ToolArgs.GetString(args, "projectId"));
+            var takeId = ToolArgs.GetStringOrNull(args, "takeId");
+            var takes = Store.ListTakes(project.Id);
+
+            if (takeId is not null)
+            {
+                var take = takes.FirstOrDefault(t => string.Equals(t.Id, takeId, StringComparison.Ordinal))
+                    ?? throw new ToolParameterException($"Take '{takeId}' not found in project '{project.Id}'.");
+                return (project, take);
+            }
+
+            return takes.Count switch
+            {
+                1 => (project, takes[0]),
+                0 => throw new ToolParameterException($"Project '{project.Id}' has no takes yet."),
+                _ => throw new ToolParameterException($"Project '{project.Id}' has {takes.Count} takes: {string.Join(", ", takes.Select(t => t.Id))}. Pass takeId."),
+            };
+        }
+
+        private EditProposal SaveProposal(Project project, TakeMeta take, EditKind kind, double start, double end, string reason)
+        {
+            if (end <= start)
+            {
+                throw new ToolParameterException("End must be after start.");
+            }
+
+            var proposal = new EditProposal
+            {
+                Id = $"agent-{Guid.NewGuid().ToString("N")[..12]}",
+                TakeId = take.Id,
+                Kind = kind,
+                Start = Math.Round(Math.Max(0, start), 3),
+                End = Math.Round(Math.Max(0, end), 3),
+                Reason = reason,
+                ProposedBy = "agent",
+                Status = EditStatus.Proposed,
+            };
+
+            Store.SaveProposal(project.Id, proposal);
+            return proposal;
+        }
+
+        private static string Trim(string text)
+        {
+            var trimmed = text.Trim();
+            return trimmed.Length <= 400 ? trimmed : trimmed[..400] + "...";
+        }
+    }
+}

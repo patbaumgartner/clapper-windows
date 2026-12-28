@@ -1,0 +1,396 @@
+using System.Text.Json.Nodes;
+using Clapper.Core.Domain;
+using Clapper.Core.Export;
+using Clapper.Core.Runtime;
+using Clapper.Core.Storage;
+using Xunit;
+
+namespace Clapper.Mcp.Tests;
+
+public class McpServerTests : IDisposable
+{
+    private readonly string _root;
+    private readonly ProjectStore _store;
+    private readonly McpServer _server;
+
+    public McpServerTests()
+    {
+        _root = Path.Combine(Path.GetTempPath(), "clapper-mcp-tests-" + Guid.NewGuid().ToString("N"));
+        _store = new ProjectStore(_root);
+        _server = new McpServer(_store, new FfmpegExporter(new ProcessRunner()));
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root))
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+
+        GC.SuppressFinalize(this);
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private JsonObject Call(string method, JsonObject? parameters = null)
+    {
+        var request = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = method };
+        if (parameters is not null)
+        {
+            request["params"] = parameters;
+        }
+
+        var response = _server.HandleLine(request.ToJsonString());
+        Assert.NotNull(response);
+        return JsonNode.Parse(response!)!.AsObject();
+    }
+
+    private static JsonObject Args(params (string Name, string Value)[] pairs)
+    {
+        var obj = new JsonObject();
+        foreach (var (name, value) in pairs)
+        {
+            obj[name] = value;
+        }
+
+        return obj;
+    }
+
+    private static JsonObject NumberArgs(params (string Name, double Value)[] pairs)
+    {
+        var obj = new JsonObject();
+        foreach (var (name, value) in pairs)
+        {
+            obj[name] = value;
+        }
+
+        return obj;
+    }
+
+    /// <summary>Seeds a project with a take, a word-timed transcript and an event log.</summary>
+    private (Project Project, TakeMeta Take) SeedProjectWithTake()
+    {
+        var project = _store.CreateProject("Demo Tutorial");
+        var take = _store.CreateTake(project.Id, "Take 1");
+        take.DurationSeconds = 30;
+        take.VideoFile = "video.mp4";
+        _store.SaveTake(project.Id, take);
+
+        var transcript = new Transcript { Language = "en-US" };
+        transcript.Words.Add(new TranscriptWord { Start = 0.0, End = 0.5, Text = "So" });
+        transcript.Words.Add(new TranscriptWord { Start = 0.5, End = 0.9, Text = "um," });
+        transcript.Words.Add(new TranscriptWord { Start = 1.2, End = 1.8, Text = "today" });
+        transcript.Words.Add(new TranscriptWord { Start = 1.8, End = 2.2, Text = "we" });
+        transcript.Words.Add(new TranscriptWord { Start = 2.2, End = 2.6, Text = "build" });
+        transcript.Words.Add(new TranscriptWord { Start = 6.0, End = 6.6, Text = "and" });
+        transcript.Words.Add(new TranscriptWord { Start = 6.6, End = 7.0, Text = "it" });
+        transcript.Words.Add(new TranscriptWord { Start = 7.0, End = 7.4, Text = "passed" });
+        _store.SaveTranscript(project.Id, take.Id, transcript);
+
+        var writer = _store.OpenEventLog(project.Id, take.Id);
+        writer.Append(new EventRecord { T = 2.8, Kind = EventKind.Command, Command = "./mvnw test", DurationMs = 3000, ExitCode = 0 });
+        writer.Append(new EventRecord { T = 0.2, Kind = EventKind.Focus, App = "code", WindowTitle = "Program.cs - demo" });
+
+        return (project, take);
+    }
+
+    // ---------------------------------------------------------------- protocol
+
+    [Fact]
+    public void Initialize_echoes_a_supported_protocol_version()
+    {
+        var response = Call("initialize", new JsonObject { ["protocolVersion"] = "2025-03-26" });
+
+        var result = response["result"]!.AsObject();
+        Assert.Equal("2025-03-26", result["protocolVersion"]!.GetValue<string>());
+        Assert.Equal("clapper", result["serverInfo"]!["name"]!.GetValue<string>());
+        Assert.NotNull(result["capabilities"]!["tools"]);
+        Assert.False(string.IsNullOrWhiteSpace(result["instructions"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public void Initialize_falls_back_to_the_latest_version_for_unknown_clients()
+    {
+        var response = Call("initialize", new JsonObject { ["protocolVersion"] = "1999-01-01" });
+
+        var result = response["result"]!.AsObject();
+        Assert.Equal(McpServer.LatestProtocolVersion, result["protocolVersion"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Notifications_get_no_response()
+    {
+        var response = _server.HandleLine("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
+        Assert.Null(response);
+    }
+
+    [Fact]
+    public void Unknown_methods_return_method_not_found()
+    {
+        var response = Call("resources/list");
+
+        var error = response["error"]!.AsObject();
+        Assert.Equal(-32601, error["code"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void Broken_json_returns_a_parse_error()
+    {
+        var response = _server.HandleLine("{not json");
+
+        Assert.NotNull(response);
+        var parsed = JsonNode.Parse(response!)!.AsObject();
+        Assert.Equal(-32700, parsed["error"]!["code"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void Ping_answers_with_an_empty_object()
+    {
+        var response = Call("ping");
+        Assert.NotNull(response["result"]);
+    }
+
+    // ---------------------------------------------------------------- tools
+
+    [Fact]
+    public void Tools_list_exposes_the_full_surface_with_schemas()
+    {
+        var response = Call("tools/list");
+
+        var tools = response["result"]!["tools"]!.AsArray();
+        var names = tools.Select(t => t!["name"]!.GetValue<string>()).ToList();
+
+        Assert.Contains("list_projects", names);
+        Assert.Contains("get_transcript", names);
+        Assert.Contains("get_event_log", names);
+        Assert.Contains("rough_cut", names);
+        Assert.Contains("propose_cut", names);
+        Assert.Contains("accept_proposal", names);
+        Assert.Contains("export_video", names);
+        Assert.Contains("get_frame", names);
+
+        foreach (var tool in tools)
+        {
+            var obj = tool!.AsObject();
+            Assert.False(string.IsNullOrWhiteSpace(obj["description"]!.GetValue<string>()), $"{obj["name"]} has no description");
+            Assert.Equal("object", obj["inputSchema"]!["type"]!.GetValue<string>());
+        }
+    }
+
+    [Fact]
+    public void List_projects_on_an_empty_store_is_friendly()
+    {
+        var response = Call("tools/call", new JsonObject
+        {
+            ["name"] = "list_projects",
+        });
+
+        var result = response["result"]!.AsObject();
+        Assert.False(result["isError"]!.GetValue<bool>());
+        Assert.Contains("No projects yet", result["content"]![0]!["text"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Rough_cut_then_accept_then_stats_tells_a_consistent_story()
+    {
+        var (project, take) = SeedProjectWithTake();
+
+        // The agent runs the rough cut.
+        var roughCut = Call("tools/call", new JsonObject
+        {
+            ["name"] = "rough_cut",
+            ["arguments"] = Args(("projectId", project.Id)),
+        });
+        var roughCutText = roughCut["result"]!["content"]![0]!["text"]!.GetValue<string>();
+        Assert.Contains("proposal", roughCutText);
+        Assert.False(roughCut["result"]!["isError"]!.GetValue<bool>());
+
+        // Proposals exist and are waiting.
+        var proposals = _store.ListProposals(project.Id, EditStatus.Proposed);
+        Assert.NotEmpty(proposals);
+        Assert.Contains(proposals, p => p.Reason.Contains("filler"));
+
+        // The user accepts one through the agent.
+        var filler = proposals.First(p => p.Reason.Contains("filler"));
+        var accept = Call("tools/call", new JsonObject
+        {
+            ["name"] = "accept_proposal",
+            ["arguments"] = Args(("projectId", project.Id), ("proposalId", filler.Id)),
+        });
+        Assert.False(accept["result"]!["isError"]!.GetValue<bool>());
+
+        // The plan now contains it.
+        var plan = _store.LoadPlan(project.Id);
+        Assert.Contains(plan, p => p.Id == filler.Id);
+
+        // Stats reflect the accepted cut.
+        var stats = Call("tools/call", new JsonObject
+        {
+            ["name"] = "get_stats",
+            ["arguments"] = Args(("projectId", project.Id)),
+        });
+        var statsJson = JsonNode.Parse(stats["result"]!["content"]![0]!["text"]!.GetValue<string>())!.AsObject();
+        Assert.Equal(1, statsJson["accepted"]!.GetValue<int>());
+        Assert.True(statsJson["cutSeconds"]!.GetValue<double>() > 0);
+    }
+
+    [Fact]
+    public void Propose_cut_validates_and_stores()
+    {
+        var (project, take) = SeedProjectWithTake();
+
+        var response = Call("tools/call", new JsonObject
+        {
+            ["name"] = "propose_cut",
+            ["arguments"] = new JsonObject
+            {
+                ["projectId"] = project.Id,
+                ["takeId"] = take.Id,
+                ["start"] = 10.0,
+                ["end"] = 12.5,
+                ["reason"] = "dead air between two sentences",
+            },
+        });
+
+        var result = response["result"]!.AsObject();
+        Assert.False(result["isError"]!.GetValue<bool>());
+
+        var proposals = _store.ListProposals(project.Id);
+        var proposal = Assert.Single(proposals);
+        Assert.Equal(EditKind.Cut, proposal.Kind);
+        Assert.Equal(10.0, proposal.Start);
+        Assert.Equal(12.5, proposal.End);
+        Assert.Equal("agent", proposal.ProposedBy);
+    }
+
+    [Fact]
+    public void Propose_cut_with_end_before_start_fails_as_tool_error()
+    {
+        var (project, take) = SeedProjectWithTake();
+
+        var response = Call("tools/call", new JsonObject
+        {
+            ["name"] = "propose_cut",
+            ["arguments"] = new JsonObject
+            {
+                ["projectId"] = project.Id,
+                ["takeId"] = take.Id,
+                ["start"] = 12.0,
+                ["end"] = 10.0,
+                ["reason"] = "oops",
+            },
+        });
+
+        var result = response["result"]!.AsObject();
+        Assert.True(result["isError"]!.GetValue<bool>());
+        Assert.Contains("End must be after start", result["content"]![0]!["text"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Unknown_tools_return_a_tool_error()
+    {
+        var response = Call("tools/call", new JsonObject { ["name"] = "launch_missiles" });
+
+        var result = response["result"]!.AsObject();
+        Assert.True(result["isError"]!.GetValue<bool>());
+        Assert.Contains("Unknown tool", result["content"]![0]!["text"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Get_transcript_returns_word_timings()
+    {
+        var (project, take) = SeedProjectWithTake();
+
+        var response = Call("tools/call", new JsonObject
+        {
+            ["name"] = "get_transcript",
+            ["arguments"] = Args(("projectId", project.Id), ("takeId", take.Id)),
+        });
+
+        var text = response["result"]!["content"]![0]!["text"]!.GetValue<string>();
+        var json = JsonNode.Parse(text)!.AsObject();
+        var words = json["words"]!.AsArray();
+        Assert.Equal(8, words.Count);
+        Assert.Equal("um,", words[1]!["text"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Get_event_log_filters_by_kind()
+    {
+        var (project, take) = SeedProjectWithTake();
+
+        var response = Call("tools/call", new JsonObject
+        {
+            ["name"] = "get_event_log",
+            ["arguments"] = Args(("projectId", project.Id), ("kind", "command")),
+        });
+
+        var text = response["result"]!["content"]![0]!["text"]!.GetValue<string>();
+        Assert.Contains("./mvnw test", text);
+        Assert.DoesNotContain("app=code", text);
+    }
+
+    [Fact]
+    public void Flag_retake_writes_marker_events()
+    {
+        var (project, take) = SeedProjectWithTake();
+
+        var response = Call("tools/call", new JsonObject
+        {
+            ["name"] = "flag_retake",
+            ["arguments"] = new JsonObject
+            {
+                ["projectId"] = project.Id,
+                ["takeId"] = take.Id,
+                ["time"] = 5.0,
+                ["phase"] = "start",
+            },
+        });
+
+        Assert.False(response["result"]!["isError"]!.GetValue<bool>());
+        var events = _store.LoadEvents(project.Id, take.Id);
+        Assert.Contains(events, e => e.Kind == EventKind.Marker && e.Label == "retake" && e.Text == "start");
+    }
+
+    [Fact]
+    public void Projects_with_multiple_takes_require_a_take_id()
+    {
+        var project = _store.CreateProject("Two takes");
+        _store.CreateTake(project.Id, "One");
+        _store.CreateTake(project.Id, "Two");
+
+        var response = Call("tools/call", new JsonObject
+        {
+            ["name"] = "get_transcript",
+            ["arguments"] = Args(("projectId", project.Id)),
+        });
+
+        var result = response["result"]!.AsObject();
+        Assert.True(result["isError"]!.GetValue<bool>());
+        Assert.Contains("takeId", result["content"]![0]!["text"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Secrets_in_command_events_are_masked_before_they_reach_disk()
+    {
+        var project = _store.CreateProject("Secret demo");
+        var take = _store.CreateTake(project.Id, "Take");
+        _store.SaveTake(project.Id, take);
+
+        // Fake GitHub token, assembled from fragments so push protection stays happy.
+        const string fakeToken = "ghp_" + "abcdefghij1234567890abcdefghij";
+
+        var writer = _store.OpenEventLog(project.Id, take.Id);
+        writer.Append(new EventRecord { T = 1, Kind = EventKind.Command, Command = $"deploy --token={fakeToken}" });
+
+        var response = Call("tools/call", new JsonObject
+        {
+            ["name"] = "get_event_log",
+            ["arguments"] = Args(("projectId", project.Id)),
+        });
+
+        var text = response["result"]!["content"]![0]!["text"]!.GetValue<string>();
+        Assert.DoesNotContain("abcdefghij1234567890", text);
+        Assert.Contains("[redacted]", text);
+    }
+}
