@@ -1,0 +1,73 @@
+name: Bug report
+description: Something doesn't work the way it should
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! Please fill in as much as you can —
+        Clapper's project files are plain text, so logs and snippets are easy to share
+        (redact anything private first).
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear description of the bug, including exact error messages.
+      placeholder: clapper export failed with...
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `clapper ...`
+        2. ...
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Windows 11 24H2 / Ubuntu 24.04 / macOS 15
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Clapper version / commit
+      description: Output of `clapper version`, or the commit hash.
+      placeholder: 0.1.0
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant files or logs
+      description: |
+        From `%USERPROFILE%\Videos\Clapper\projects\<project>` — e.g. events.jsonl, a proposal,
+        or the CLI output. Redact private content first.
+      render: text
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I redacted any private content from logs and files.
+          required: true
+        - label: I searched existing issues first.
+          required: true

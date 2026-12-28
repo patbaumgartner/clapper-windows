@@ -1,0 +1,23 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{csproj,props,targets,json,yml,yaml,xml,nuspec}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.sln]
+indent_style = tab
+
+[*.{cs}]
+# Interface-typed parameters and return values are deliberate API hygiene (callers should not
+# depend on concrete List<T>); the micro-performance win of CA1859 is not worth leaking types.
+dotnet_diagnostic.CA1859.severity = none

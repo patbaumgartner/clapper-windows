@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions & ideas
+    url: https://github.com/patbaumgartner/clapper-windows/discussions
+    about: Ask questions, show off a recording you made, or brainstorm before filing an issue.
+  - name: Security policy
+    url: https://github.com/patbaumgartner/clapper-windows/blob/main/SECURITY.md
+    about: Report vulnerabilities privately — never in a public issue.

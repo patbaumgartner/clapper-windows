@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Clapper</RootNamespace>
+    <Description>Platform-independent domain model, event log, rough-cut engine, timeline compiler and ffmpeg export pipeline for Clapper.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Clapper.Core.Tests" />
+    <InternalsVisibleTo Include="Clapper.Cli.Tests" />
+  </ItemGroup>
+
+</Project>

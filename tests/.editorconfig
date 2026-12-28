@@ -1,0 +1,6 @@
+root = true
+
+# Test projects use the Method_Scenario_Expectation naming convention,
+# which intentionally contains underscores.
+[*.cs]
+dotnet_diagnostic.CA1707.severity = none

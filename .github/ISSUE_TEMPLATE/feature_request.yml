@@ -1,0 +1,52 @@
+name: Feature request
+description: An idea for Clapper
+title: "[Feature]: "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea! Before filing, check the [use cases](../docs/use-cases.md)
+        and the [ADRs](../docs/adr) — some ideas may already be planned or decided against.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the workflow that is missing or painful today.
+      placeholder: When I record a course, I ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Your proposed solution
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Product constraints (please confirm)
+      description: Clapper's non-negotiables — see docs/adr.
+      options:
+        - label: I understand this must stay local-first (no cloud, no telemetry).
+          required: true
+        - label: I understand nothing may be applied to a video without user approval.
+          required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues first.
+          required: true
+        - label: I'd be willing to implement this (PRs welcome!).
+          required: false
