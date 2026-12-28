@@ -35,6 +35,13 @@ public sealed record EventRecord
     /// <summary>Seconds since the take started.</summary>
     public double T { get; init; }
 
+    /// <summary>
+    /// Absolute wall-clock time of the event, when known. External loggers (for example the PowerShell
+    /// shell hook) record absolute time; Clapper converts it to <see cref="T"/> against the take's start
+    /// when ingesting. Agents can use it to correlate events with other tools.
+    /// </summary>
+    public DateTimeOffset? At { get; init; }
+
     public EventKind Kind { get; init; }
 
     // --- Command ---
