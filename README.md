@@ -106,7 +106,7 @@ docs/
   adr/                 architecture decision records
   use-cases.md         what works, proven by tests
   agent-guide.md       connecting Claude Code / Codex / Cursor
-docs/privacy.md       local-first, no cloud promise
+  privacy.md           local-first, no cloud promise
 tools/shell/           PowerShell shell hook
 .github/workflows/    CI, CodeQL, dependabot, release
 ```

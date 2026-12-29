@@ -33,7 +33,7 @@ Import-Module ./Clapper.Shell.psm1
    clapper ingest <project-id> --take <take-id>
    ```
 
-   (Or use the MCP tool `mcp__clapper__log` to merge the staging file into the event log.)
+   (Or use the CLI `clapper log` to merge the staging file into the event log.)
 
 ## Native vs non-native commands
 

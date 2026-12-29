@@ -138,7 +138,7 @@ public static class IngestStaging
                         At = atParsed,
                         Kind = EventKind.Command,
                         Command = root.GetProperty("command").GetString()?.Trim(RedactionMarker),
-                        DurationMs = root.GetProperty("durationMs").GetInt64() * 1, // implicit
+                        DurationMs = root.GetProperty("durationMs").GetInt64(),
                         ExitCode = root.TryGetProperty("exitCode", out var exit) && exit.ValueKind != JsonValueKind.Null
                             ? exit.GetInt32()
                             : (int?)null,
