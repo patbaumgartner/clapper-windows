@@ -2,10 +2,7 @@
 
 **The open-source screen recorder for Windows that knows what you did — not just what you said.**
 
-Clapper is the Windows equivalent of [Wrap](https://thatsawrap.video) by Dan Vega: it records your screen, camera
-and voice while keeping a log of what happened — every terminal command and its exit code, every test run, the file
-and line you were working on. Then your own AI agent (Claude Code, Codex, Cursor…) reads that log and proposes edits.
-You review every change. Nothing leaves your machine. Ever.
+Clapper records your screen, camera and voice while keeping a log of what happened — every terminal command and its exit code, every test run, the file and line you were working on. Then your own AI agent (Claude Code, Codex, Cursor…) reads that log and proposes edits. You review every change. Nothing leaves your machine. Ever.
 
 > **Status: early, working software.** The engine, MCP server and CLI are implemented and tested (100 tests,
 > including a full record→rough-cut→export pipeline). The Windows desktop app is in active development —
@@ -55,102 +52,65 @@ Requirements: **Windows 10/11 x64**, [.NET 10 SDK](https://dotnet.microsoft.com/
 git clone https://github.com/patbaumgartner/clapper-windows.git
 cd clapper-windows
 dotnet build Clapper.slnx
-dotnet test Clapper.slnx
+dotnet test Clapper.slnx        # 100 tests, including a full end-to-end pipeline
 ```
 
-See the whole loop work in 30 seconds — a synthetic 40s take gets rough-cut and exported for real:
+## See the whole loop in 30 seconds
+
+No camera, no mic, no recording needed — `demo` synthesizes a 40-second take with fillers, a restart, a build wait
+and a secret in a command line, then rough-cuts, accepts and exports a real MP4:
 
 ```powershell
 dotnet run --project src/Clapper.Cli -- demo
 ```
 
-Then connect your agent:
+You get:
 
-```powershell
-claude mcp add clapper -- dotnet run --project src/Clapper.Cli -- mcp
+```
+Rough cut proposed 4 edits:
+  rc-001  Cut         0.0s–   3.0s  restart: "So today we..." is tried again right after
+  rc-002  Cut         5.9s–   6.4s  filler word: "um"
+  rc-003  SpeedUp    12.0s–  20.0s  "./mvnw test" ran for 8.0s — sped up 4x instead of cut
+  rc-004  Cut        23.8s–  40.0s  dead air at the end: 16.4s
+Accepted 4 edits — the 40s take became 14.3s (25.7s saved).
 ```
 
-…or see the [agent guide](docs/agent-guide.md) for Codex, Cursor and the exact tool list.
+## Connect your AI agent
+
+See the [agent guide](docs/agent-guide.md) — Claude Code, Codex, Cursor and any other MCP client, with copy-paste
+commands for `clapper mcp`.
 
 ## What works today
 
 | Area | State |
 |---|---|
-| Event log (commands + exit codes, focus, typing counts, markers) with **secret masking before disk** | ✅ implemented, tested |
-| **Rough cut engine**: fillers, pauses, dead air, restarts, doubled words, build speed-ups, flagged retakes | ✅ implemented, tested |
-| **Timeline compiler** (cuts, speed-ups, zooms, blurs, chapters → render plan) | ✅ implemented, tested |
-| **ffmpeg export pipeline** (trim / setpts / atempo / crop / blur / concat, 4 profiles) | ✅ implemented, tested end-to-end |
-| **MCP server** (18 tools, stdio) for Claude Code, Codex, Cursor, … | ✅ implemented, tested against a real JSON-RPC client |
-| **CLI**: `new`, `list`, `info`, `demo`, `rough-cut`, `export`, `transcribe`, `log`, `mcp` | ✅ implemented, tested |
-| **Local transcription** via whisper.cpp (parser + CLI wiring) | ✅ implemented; model download documented |
-| **Windows desktop app** (WPF): capture via Windows.Graphics.Capture + WASAPI + MediaCapture, preflight, crash-safe takes, review UI | 🚧 in development — [ADR-0012](docs/adr/0012-screen-capture-approach.md) |
-| Shell integration (PowerShell hook that logs commands automatically) | 🚧 planned — [use case UC-14](docs/use-cases.md) |
-| VS Code extension (file + line focus events) | 🚧 planned |
-| Courses, remixes (Shorts from one project), brand kits in the UI | 🚧 planned |
+| Event log (commands with exit codes, focus, typing counts) with secret masking | ✅ implemented, tested |
+| Rough cut engine: fillers, pauses, dead air, restarts, doubled words, build speed-ups | ✅ implemented, tested |
+| Timeline compiler and ffmpeg export pipeline | ✅ implemented, tested |
+| MCP server with 18 tools | ✅ implemented, tested against live stdio |
+| CLI with demo pipeline | ✅ implemented, 100 tests |
+| Local transcription (whisper.cpp) | ✅ core parser tested, CLI wired |
+| Windows capture app (WPF) | 🚧 in development |
+| Shell hook for automatic command logging | ✅ available in `tools/shell/` |
 
-Everything above marked ✅ runs on the CLI today and is covered by the test suite
-(`dotnet test Clapper.slnx` — 100 tests).
+Everything above marked ✅ runs without modification and is covered by tests.
 
-## Privacy
-
-- **Local-first, no cloud, no telemetry, no account.** Recordings, transcripts and logs stay in
-  `%USERPROFILE%\Videos\Clapper` (configurable).
-- **Secrets are masked before they hit disk** — API keys, tokens, passwords and connection strings in
-  logged command lines are redacted by [`SecretMasker`](src/Clapper.Core/Logging/SecretMasker.cs).
-- **Typing is counted, never recorded.** The event log stores *"typed 38 chars"* — never what you typed.
-- Transcription runs locally with whisper.cpp. Your audio never leaves your machine.
-
-Full statement: [docs/privacy.md](docs/privacy.md).
-
-## Architecture
+## Project layout
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│  Clapper.Cli (clapper)          Clapper.App (WPF, in dev)   │
-│  new/list/info/demo/rough-cut/  capture · preflight ·       │
-│  export/transcribe/log/mcp      review UI · brand kits      │
-├──────────────────────────────┬──────────────────────────────┤
-│  Clapper.Mcp                 │                              │
-│  MCP stdio server, 18 tools  │                              │
-├─────────────────────────────────────────────────────────────┤
-│  Clapper.Core  (platform-independent, fully tested)         │
-│  Domain · EventLog+SecretMasker · RoughCutEngine ·          │
-│  TimelineCompiler · FfmpegCommandBuilder/Exporter ·         │
-│  ProjectStore (files only) · WhisperTranscriptParser        │
-└─────────────────────────────────────────────────────────────┘
+src/
+  Clapper.Core/        domain, engines, storage (net10.0, no dependencies)
+  Clapper.Mcp/         MCP server (net10.0)
+  Clapper.Cli/         clapper CLI and ingest command
+docs/
+  adr/                 architecture decision records
+  use-cases.md         what works, proven by tests
+  agent-guide.md       connecting Claude Code / Codex / Cursor
+docs/privacy.md       local-first, no cloud promise
+tools/shell/           PowerShell shell hook
+.github/workflows/    CI, CodeQL, dependabot, release
 ```
-
-The core has zero platform dependencies, so the same engine is exercised by tests on Linux, macOS and Windows.
-Windows-only code (capture, WPF) lives behind interfaces and is built by CI on `windows-latest`.
-Details: [docs/architecture.md](docs/architecture.md) and the [ADR log](docs/adr).
-
-## Repository guide
-
-| Path | What it is |
-|---|---|
-| [`src/Clapper.Core`](src/Clapper.Core) | Domain model, rough-cut engine, timeline, export, storage |
-| [`src/Clapper.Mcp`](src/Clapper.Mcp) | MCP server (JSON-RPC over stdio) |
-| [`src/Clapper.Cli`](src/Clapper.Cli) | The `clapper` command line, incl. `demo` |
-| [`tests/`](tests) | 100 unit + end-to-end tests |
-| [`docs/adr/`](docs/adr) | Architecture decision records — why things are the way they are |
-| [`docs/use-cases.md`](docs/use-cases.md) | Use cases, with the tests that prove them |
-| [`docs/agent-guide.md`](docs/agent-guide.md) | Hook up Claude Code / Codex / Cursor |
-| [`.github/workflows/`](.github/workflows) | CI on Linux + Windows, CodeQL, releases |
 
 ## Contributing
 
-Issues, PRs and ideas welcome — read [CONTRIBUTING.md](CONTRIBUTING.md) first. The project follows
-[Clean Code](https://clean-code-developer.de) principles: small functions, honest names, tests for behavior
-that matters, and warnings that fail the build.
-
-## License
-
-[Apache License 2.0](LICENSE) — free forever, no watermark, no license keys, no subscriptions.
-
-## Acknowledgements
-
-Clapper is an independent, unofficial implementation inspired by
-[Wrap](https://thatsawrap.video) by [Dan Vega](https://www.danvega.dev), the Mac recorder that knows what you did.
-Wrap is closed-source and macOS-only; Clapper brings the same workflow to Windows as free, open-source software.
-Not affiliated with or endorsed by Dan Vega. The event-log idea, the "speed up, don't cut" philosophy and the
-approve-everything workflow are his — the Windows implementation, the MCP server and the open-source licensing are here.
+See [CONTRIBUTING.md](CONTRIBUTING.md).
