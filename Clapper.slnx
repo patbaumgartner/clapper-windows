@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Clapper.App/Clapper.App.csproj" />
     <Project Path="src/Clapper.Cli/Clapper.Cli.csproj" />
     <Project Path="src/Clapper.Core/Clapper.Core.csproj" />
     <Project Path="src/Clapper.Mcp/Clapper.Mcp.csproj" />

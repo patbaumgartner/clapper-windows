@@ -393,4 +393,139 @@ public class McpServerTests : IDisposable
         Assert.DoesNotContain("abcdefghij1234567890", text);
         Assert.Contains("[redacted]", text);
     }
+
+    // ---------------------------------------------------------------- chapters, titles, events
+
+    [Fact]
+    public void Propose_chapter_creates_a_point_proposal()
+    {
+        // Regression: chapters are points (start == end); the range validation must not reject them.
+        var (project, take) = SeedProjectWithTake();
+
+        var response = Call("tools/call", new JsonObject
+        {
+            ["name"] = "propose_chapter",
+            ["arguments"] = new JsonObject
+            {
+                ["projectId"] = project.Id,
+                ["takeId"] = take.Id,
+                ["at"] = 12.0,
+                ["title"] = "The build",
+            },
+        });
+
+        var result = response["result"]!.AsObject();
+        Assert.False(result["isError"]!.GetValue<bool>());
+
+        var proposal = Assert.Single(_store.ListProposals(project.Id, EditStatus.Proposed));
+        Assert.Equal(EditKind.Chapter, proposal.Kind);
+        Assert.Equal(12.0, proposal.Start);
+        Assert.Equal(12.0, proposal.End);
+        Assert.Equal("The build", proposal.Text);
+    }
+
+    [Fact]
+    public void Propose_title_stores_text_and_validates_the_range()
+    {
+        var (project, take) = SeedProjectWithTake();
+
+        var ok = Call("tools/call", new JsonObject
+        {
+            ["name"] = "propose_title",
+            ["arguments"] = new JsonObject
+            {
+                ["projectId"] = project.Id,
+                ["takeId"] = take.Id,
+                ["start"] = 5.0,
+                ["end"] = 9.0,
+                ["text"] = "Building the API",
+            },
+        });
+        Assert.False(ok["result"]!["isError"]!.GetValue<bool>());
+
+        var proposal = Assert.Single(_store.ListProposals(project.Id, EditStatus.Proposed));
+        Assert.Equal(EditKind.Title, proposal.Kind);
+        Assert.Equal("Building the API", proposal.Text);
+
+        var bad = Call("tools/call", new JsonObject
+        {
+            ["name"] = "propose_title",
+            ["arguments"] = new JsonObject
+            {
+                ["projectId"] = project.Id,
+                ["takeId"] = take.Id,
+                ["start"] = 9.0,
+                ["end"] = 5.0,
+                ["text"] = "Backwards",
+            },
+        });
+        Assert.True(bad["result"]!["isError"]!.GetValue<bool>());
+        Assert.Contains("End must be after start", bad["result"]!["content"]![0]!["text"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Log_event_appends_masked_events_to_the_log()
+    {
+        var (project, take) = SeedProjectWithTake();
+
+        const string fakeToken = "ghp_" + "ZYXWVUTS9876543210zyxwvuTS9876543210";
+        var response = Call("tools/call", new JsonObject
+        {
+            ["name"] = "log_event",
+            ["arguments"] = new JsonObject
+            {
+                ["projectId"] = project.Id,
+                ["takeId"] = take.Id,
+                ["kind"] = "command",
+                ["time"] = 15.0,
+                ["command"] = $"curl -H 'Authorization: Bearer {fakeToken}' https://api.example.com",
+                ["exitCode"] = 0,
+                ["durationMs"] = 350,
+            },
+        });
+        Assert.False(response["result"]!["isError"]!.GetValue<bool>());
+
+        var events = _store.LoadEvents(project.Id, take.Id);
+        var logged = Assert.Single(events, e => e.T == 15.0);
+        Assert.Equal(EventKind.Command, logged.Kind);
+        Assert.Equal(0, logged.ExitCode);
+        Assert.Equal(350, logged.DurationMs);
+        Assert.DoesNotContain("ZYXWVUTS9876543210", logged.Command!);
+        Assert.Contains("[redacted]", logged.Command!);
+    }
+
+    [Fact]
+    public void Log_event_rejects_unknown_kinds()
+    {
+        var (project, take) = SeedProjectWithTake();
+
+        var response = Call("tools/call", new JsonObject
+        {
+            ["name"] = "log_event",
+            ["arguments"] = new JsonObject
+            {
+                ["projectId"] = project.Id,
+                ["takeId"] = take.Id,
+                ["kind"] = "telepathy",
+            },
+        });
+
+        Assert.True(response["result"]!["isError"]!.GetValue<bool>());
+        Assert.Contains("Unknown event kind", response["result"]!["content"]![0]!["text"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Tools_list_includes_the_full_review_and_event_surface()
+    {
+        var response = Call("tools/list");
+
+        var names = response["result"]!["tools"]!.AsArray()
+            .Select(t => t!["name"]!.GetValue<string>()).ToList();
+
+        Assert.Contains("propose_title", names);
+        Assert.Contains("propose_chapter", names);
+        Assert.Contains("log_event", names);
+        Assert.Contains("flag_retake", names);
+        Assert.Equal(20, names.Count); // the full agent surface
+    }
 }
