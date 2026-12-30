@@ -21,9 +21,11 @@ public static class ClapperTools
     public const string Instructions = """
         Clapper records coding tutorials on Windows and keeps an event log of what happened while you recorded.
         Workflow: list_projects, then get_transcript and get_event_log to understand a take, then propose edits
-        (propose_cut, propose_speed_up, propose_zoom, propose_blur, propose_chapter) or run rough_cut for an
-        automatic first pass. Every proposal waits for the user to accept it in the app - never apply anything
-        yourself. export_video renders the accepted plan. Secrets in the event log are masked before they reach disk.
+        (propose_cut, propose_speed_up, propose_zoom, propose_blur, propose_chapter, propose_title) or run rough_cut
+        for an automatic first pass. Every proposal waits for the user to accept it - never apply anything yourself.
+        Use log_event to record what happened (a file:line you edited, a command you ran) so the event log stays
+        complete. export_video renders the accepted plan, embeds chapters and can render several profiles at once.
+        Secrets in the event log are masked before they reach disk.
         """;
 
     public static IReadOnlyList<Tool> BuildAll(ProjectStore store, FfmpegExporter exporter)
@@ -95,13 +97,22 @@ public static class ClapperTools
                     ("height", ToolArgs.NumberProperty("Region height, 0..1.", required: true), true),
                     ("reason", ToolArgs.StringProperty("Why; shown to the user.", required: true), true)),
                 ctx.ProposeBlur),
-            new Tool("propose_chapter", "Proposes a chapter marker at a point in time.",
+            new Tool("propose_chapter", "Proposes a chapter marker at a point in time. Chapters are embedded into exported MP4s (mapped to output time) and printed as YouTube description lines by `clapper chapters --youtube`.",
                 ToolArgs.ObjectSchema(
                     ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
                     ("takeId", ToolArgs.StringProperty("Take id.", required: true), true),
                     ("at", ToolArgs.NumberProperty("Chapter time in seconds.", required: true), true),
                     ("title", ToolArgs.StringProperty("Chapter title.", required: true), true)),
                 ctx.ProposeChapter),
+            new Tool("propose_title", "Proposes a title overlay (a lower third) with text over a time range — e.g. the section name while it plays. Rendered with the project's brand colors.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
+                    ("takeId", ToolArgs.StringProperty("Take id.", required: true), true),
+                    ("start", ToolArgs.NumberProperty("Start seconds in the take.", required: true), true),
+                    ("end", ToolArgs.NumberProperty("End seconds in the take.", required: true), true),
+                    ("text", ToolArgs.StringProperty("The title text.", required: true), true),
+                    ("reason", ToolArgs.StringProperty("Why; shown to the user.", required: false), false)),
+                ctx.ProposeTitle),
             new Tool("accept_proposal", "Accepts a proposal so it becomes part of the render plan. Use after the user agrees, never on your own.",
                 ToolArgs.ObjectSchema(
                     ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
@@ -125,17 +136,36 @@ public static class ClapperTools
                     ("time", ToolArgs.NumberProperty("Seconds in the take.", required: true), true),
                     ("phase", ToolArgs.StringProperty("\"start\" or \"end\".", required: true), true)),
                 ctx.FlagRetake),
+            new Tool("log_event", "Appends an event to the take's event log (secrets are masked before they reach disk). Use it to record what happened while recording: the file:line you edited (kind=focus), a command you ran (kind=command), typing/click buckets, or a chapter marker (kind=marker, label=chapter, text=the title).",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take.", required: false), false),
+                    ("kind", ToolArgs.StringProperty("command, focus, typing, click, marker or note.", required: true), true),
+                    ("time", ToolArgs.NumberProperty("Seconds into the take; defaults to now.", required: false), false),
+                    ("command", ToolArgs.StringProperty("For kind=command: the command line.", required: false), false),
+                    ("exitCode", ToolArgs.NumberProperty("For kind=command: the exit code.", required: false), false),
+                    ("durationMs", ToolArgs.NumberProperty("For kind=command: how long it ran, in milliseconds.", required: false), false),
+                    ("app", ToolArgs.StringProperty("For kind=focus: the focused app.", required: false), false),
+                    ("window", ToolArgs.StringProperty("For kind=focus: the window title.", required: false), false),
+                    ("file", ToolArgs.StringProperty("For kind=focus: the file in focus.", required: false), false),
+                    ("line", ToolArgs.NumberProperty("For kind=focus: the line in focus.", required: false), false),
+                    ("charCount", ToolArgs.NumberProperty("For kind=typing: characters typed.", required: false), false),
+                    ("count", ToolArgs.NumberProperty("For kind=click: clicks.", required: false), false),
+                    ("label", ToolArgs.StringProperty("Marker label, e.g. \"chapter\" or \"retake\".", required: false), false),
+                    ("text", ToolArgs.StringProperty("Free text: the chapter title, or the note.", required: false), false)),
+                ctx.LogEvent),
             new Tool("get_stats", "Recorded time, proposal counts and estimated saved time for a project.",
                 ToolArgs.ObjectSchema(("projectId", ToolArgs.StringProperty("Project id.", required: true), true)),
                 ctx.GetStats),
             new Tool("list_export_profiles", "Export targets: youtube, shorts, linkedin, x with their resolutions.",
                 ToolArgs.ObjectSchema(), Context.ListExportProfiles),
-            new Tool("export_video", "Renders the accepted edit plan of a take into a final video with ffmpeg. Requires the take to have a recorded video file and ffmpeg on PATH.",
+            new Tool("export_video", "Renders the accepted edit plan of a take into a final video with ffmpeg: trims, speed-ups, zooms, blurs, title overlays and embedded chapters. Requires the take to have a recorded video file and ffmpeg on PATH.",
                 ToolArgs.ObjectSchema(
                     ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
                     ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take.", required: false), false),
                     ("profile", ToolArgs.StringProperty("youtube, shorts, linkedin or x. Defaults to youtube.", required: false), false),
-                    ("outputPath", ToolArgs.StringProperty("Where to write the file; defaults into the project's exports folder.", required: false), false)),
+                    ("profiles", ToolArgs.StringProperty("Comma-separated profiles to render at once (remixes), e.g. \"youtube,shorts\". Overrides profile.", required: false), false),
+                    ("outputPath", ToolArgs.StringProperty("Where to write the file; defaults into the project's exports folder. Only used for a single profile.", required: false), false)),
                 ctx.ExportVideo),
             new Tool("get_frame", "Extracts one frame at a time into a PNG so you can look at what is on screen before proposing a zoom or blur.",
                 ToolArgs.ObjectSchema(
@@ -362,6 +392,30 @@ public static class ClapperTools
             return ToolOutcome.Ok($"Proposed chapter \"{title}\" at {at:0.0}s. Awaiting the user.");
         }
 
+        public ToolOutcome ProposeTitle(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+            var start = ToolArgs.GetDouble(args, "start");
+            var end = ToolArgs.GetDouble(args, "end");
+            var text = ToolArgs.GetString(args, "text").Trim();
+            var reason = ToolArgs.GetStringOrNull(args, "reason") ?? $"title: {text}";
+
+            if (text.Length == 0)
+            {
+                throw new ToolParameterException("Title text must not be empty.");
+            }
+
+            if (end <= start)
+            {
+                throw new ToolParameterException("End must be after start.");
+            }
+
+            var proposal = SaveProposal(project, take, EditKind.Title, start, end, reason);
+            proposal.Text = text;
+            Store.SaveProposal(project.Id, proposal);
+            return ToolOutcome.Ok($"Proposed title \"{text}\" over {start:0.0}-{end:0.0}s: {reason}. Awaiting the user.");
+        }
+
         public ToolOutcome AcceptProposal(JsonNode? args)
         {
             var project = RequireProject(ToolArgs.GetString(args, "projectId"));
@@ -396,8 +450,11 @@ public static class ClapperTools
         public ToolOutcome RoughCut(JsonNode? args)
         {
             var (project, take) = ResolveTake(args);
-            var transcript = Store.LoadTranscript(project.Id, take.Id)
-                ?? throw new ToolParameterException($"Take '{take.Id}' has no transcript yet. Transcribe it first.");
+
+            // A transcript is optional: without one, proposals come from the event log only
+            // (chapter markers, flagged retakes, build speed-ups).
+            var transcript = Store.LoadTranscript(project.Id, take.Id) ?? new Transcript();
+            var hasTranscript = Store.LoadTranscript(project.Id, take.Id) is not null;
             var events = Store.LoadEvents(project.Id, take.Id);
 
             var proposals = RoughCutEngine.Propose(take.Id, transcript, events, take.DurationSeconds);
@@ -440,6 +497,11 @@ public static class ClapperTools
                 lines.Add("The user reviews each one in the Clapper app; nothing changes until they accept.");
             }
 
+            if (!hasTranscript)
+            {
+                lines.Add("Note: this take has no transcript — only event-based proposals were possible. Ask the user to transcribe it for the full pass.");
+            }
+
             return ToolOutcome.Ok(string.Join('\n', lines));
         }
 
@@ -456,6 +518,44 @@ public static class ClapperTools
             var writer = Store.OpenEventLog(project.Id, take.Id);
             writer.Append(new EventRecord { T = time, Kind = EventKind.Marker, Label = "retake", Text = phase });
             return ToolOutcome.Ok($"Flagged retake {phase} at {time:0.0}s in {take.Id}. Run rough_cut to get the cut proposal.");
+        }
+
+        public ToolOutcome LogEvent(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+
+            var kindText = ToolArgs.GetString(args, "kind");
+            if (!Enum.TryParse<EventKind>(kindText, ignoreCase: true, out var kind))
+            {
+                throw new ToolParameterException($"Unknown event kind '{kindText}'. Use command, focus, typing, click, marker or note.");
+            }
+
+            var time = ToolArgs.GetDoubleOrNull(args, "time")
+                ?? Math.Max(0, DateTimeOffset.UtcNow.Subtract(take.StartedAt).TotalSeconds);
+
+            var record = new EventRecord
+            {
+                T = Math.Round(time, 3),
+                Kind = kind,
+                Command = ToolArgs.GetStringOrNull(args, "command"),
+                ExitCode = ToolArgs.GetDoubleOrNull(args, "exitCode") is { } exit ? (int)exit : null,
+                DurationMs = ToolArgs.GetDoubleOrNull(args, "durationMs") is { } duration ? (long)duration : null,
+                App = ToolArgs.GetStringOrNull(args, "app"),
+                WindowTitle = ToolArgs.GetStringOrNull(args, "window"),
+                File = ToolArgs.GetStringOrNull(args, "file"),
+                Line = ToolArgs.GetDoubleOrNull(args, "line") is { } line ? (int)line : null,
+                CharCount = ToolArgs.GetDoubleOrNull(args, "charCount") is { } chars ? (int)chars : null,
+                Count = ToolArgs.GetDoubleOrNull(args, "count") is { } count ? (int)count : null,
+                Label = ToolArgs.GetStringOrNull(args, "label"),
+                Text = ToolArgs.GetStringOrNull(args, "text"),
+            };
+
+            Store.OpenEventLog(project.Id, take.Id).Append(record); // masks secrets on the way to disk
+
+            var chapterHint = kind == EventKind.Marker && string.Equals(record.Label, "chapter", StringComparison.OrdinalIgnoreCase)
+                ? " Run rough_cut to get the chapter proposal, or accept it directly."
+                : string.Empty;
+            return ToolOutcome.Ok($"Logged {kind.ToString().ToLowerInvariant()} event at {record.T:0.0}s in {take.Id}. Secrets are masked.{chapterHint}");
         }
 
         // ------------------------------------------------------------- exporting
@@ -487,42 +587,49 @@ public static class ClapperTools
         public ToolOutcome ExportVideo(JsonNode? args)
         {
             var (project, take) = ResolveTake(args);
-            if (string.IsNullOrEmpty(take.VideoFile))
+
+            var profilesText = ToolArgs.GetStringOrNull(args, "profiles");
+            var profiles = profilesText is not null
+                ? profilesText.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(ExportProfile.FromId)
+                    .ToList()
+                : [ExportProfile.FromId(ToolArgs.GetStringOrNull(args, "profile") ?? "youtube")];
+
+            var service = new ExportService(Exporter);
+            var lines = new List<string>();
+            var failed = false;
+
+            foreach (var profile in profiles)
             {
-                throw new ToolParameterException($"Take '{take.Id}' has no recorded video file yet.");
+                var outputPath = profiles.Count == 1 ? ToolArgs.GetStringOrNull(args, "outputPath") : null;
+
+                ExportResult result;
+                try
+                {
+                    result = service.Export(Store, project.Id, take.Id, profile, outputPath);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    return ToolOutcome.Fail(ex.Message);
+                }
+
+                foreach (var warning in result.Warnings)
+                {
+                    lines.Add($"warning: {warning}");
+                }
+
+                if (result.Success)
+                {
+                    lines.Add($"Exported {result.SegmentCount} segment(s) to {result.OutputPath} as {profile.DisplayName} ({result.OutputDurationSeconds:0.0}s).");
+                }
+                else
+                {
+                    failed = true;
+                    lines.Add($"Export as {profile.DisplayName} failed: {result.Error}");
+                }
             }
 
-            var videoPath = Path.IsPathRooted(take.VideoFile)
-                ? take.VideoFile
-                : Path.Combine(Store.TakeDirectory(project.Id, take.Id), take.VideoFile);
-            if (!File.Exists(videoPath))
-            {
-                throw new ToolParameterException($"Video file '{videoPath}' does not exist.");
-            }
-
-            var profile = ExportProfile.FromId(ToolArgs.GetStringOrNull(args, "profile") ?? "youtube");
-
-            var source = Exporter.Probe(videoPath);
-            var plan = TimelineCompiler.Compile(take.Id, take.DurationSeconds, Store.LoadPlan(project.Id));
-            if (plan.Count == 0)
-            {
-                // No accepted edits: re-encode the whole take so the profile still applies.
-                plan = [new RenderSegment(take.Id, 0, source.DurationSeconds ?? take.DurationSeconds, 1.0, null, null)];
-            }
-
-            var outputPath = ToolArgs.GetStringOrNull(args, "outputPath")
-                ?? Path.Combine(Store.ExportsDirectory(project.Id), $"{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}-{profile.Id}.mp4");
-
-            var result = Exporter.Export(videoPath, plan, profile, outputPath, source);
-            if (!result.Success)
-            {
-                return ToolOutcome.Fail($"ffmpeg failed (exit {result.ExitCode}): {Trim(result.StdErr)}");
-            }
-
-            take.Status = TakeStatus.Exported;
-            Store.SaveTake(project.Id, take);
-
-            return ToolOutcome.Ok($"Exported {plan.Count} segment(s) to {outputPath} as {profile.DisplayName}.");
+            return failed ? ToolOutcome.Fail(string.Join('\n', lines)) : ToolOutcome.Ok(string.Join('\n', lines));
         }
 
         public ToolOutcome GetFrame(JsonNode? args)
@@ -575,7 +682,8 @@ public static class ClapperTools
 
         private EditProposal SaveProposal(Project project, TakeMeta take, EditKind kind, double start, double end, string reason)
         {
-            if (end <= start)
+            // Chapters are points in time (start == end is correct); everything else is a range.
+            if (kind != EditKind.Chapter && end <= start)
             {
                 throw new ToolParameterException("End must be after start.");
             }

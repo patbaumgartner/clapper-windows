@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Clapper.Core.Domain;
+using Clapper.Core.Logging;
 using Clapper.Core.Storage;
 
 namespace Clapper.Cli;
@@ -7,11 +8,17 @@ namespace Clapper.Cli;
 /// <summary>
 /// Imports the staged events file (produced by the PowerShell shell hook) into the take's event log.
 /// The staging file is in the same format: one JSON object per line. Events are merged into the
-/// existing log and deduplicated by absolute timestamp (within a 1-second grace window).
+/// existing log and deduplicated against it: an incoming event is a duplicate when the same command
+/// line appears at (nearly) the same absolute time — a 1-second grace window absorbs clock jitter,
+/// while a command that legitimately runs twice at different times is kept.
+///
+/// Every incoming event passes through <see cref="SecretMasker"/> on its way to disk (via
+/// <see cref="EventLogWriter"/>), so a staging file from any producer — not just the shell hook —
+/// can never leak a secret into the log.
 /// </summary>
 public static class IngestStaging
 {
-    private static readonly char[] RedactionMarker = new[] { '�' };
+    private const double DuplicateGraceSeconds = 1.0;
 
     public static int Run(string[] args, TextWriter stdout, TextWriter stderr)
     {
@@ -34,39 +41,45 @@ public static class IngestStaging
         var existing = store.LoadEvents(project.Id, take.Id).ToList();
         var incoming = ParseStagingFile(stagingPath, take);
 
-        // Deduplicate: events with the same command line are treated as duplicates.
-        var existingCommands = new HashSet<string>(existing.Where(e => e.Command != null).Select(e => e.Command!));
+        // Append-only: existing events are never rewritten, new ones are masked and appended.
+        var writer = store.OpenEventLog(project.Id, take.Id);
         var added = 0;
 
         foreach (var ev in incoming)
         {
-            if (ev.Command is null || existingCommands.Contains(ev.Command))
+            if (existing.Any(e => IsDuplicate(e, ev)))
             {
                 continue;
             }
 
+            writer.Append(ev); // masks secrets, writes the canonical camelCase JSONL line
             existing.Add(ev);
-            existingCommands.Add(ev.Command);
             added++;
         }
 
-        // Re-write the log.
-        var logPath = store.EventsPath(project.Id, take.Id);
-        var directory = Path.GetDirectoryName(logPath);
-        if (!string.IsNullOrEmpty(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        using var writer = new StreamWriter(logPath, false, System.Text.Encoding.UTF8);
-        foreach (var ev in existing)
-        {
-            var json = System.Text.Json.JsonSerializer.Serialize(ev, System.Text.Json.JsonSerializerOptions.Default);
-            writer.WriteLine(json);
-        }
-
-        stdout.WriteLine($"Ingested {added} event(s) from {stagingPath}->{logPath}.");
+        stdout.WriteLine($"Ingested {added} event(s) from {stagingPath} into {store.EventsPath(project.Id, take.Id)}.");
         return 0;
+    }
+
+    /// <summary>
+    /// True when <paramref name="incoming"/> repeats <paramref name="existing"/>: same command line at
+    /// the same absolute time (within the grace window). Events without absolute timestamps fall back
+    /// to command equality, which is the best available signal.
+    /// </summary>
+    internal static bool IsDuplicate(EventRecord existing, EventRecord incoming)
+    {
+        if (existing.Command is null || incoming.Command is null
+            || !string.Equals(existing.Command, incoming.Command, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (existing.At is { } existingAt && incoming.At is { } incomingAt)
+        {
+            return Math.Abs((existingAt - incomingAt).TotalSeconds) <= DuplicateGraceSeconds;
+        }
+
+        return true;
     }
 
     private static string DefaultRoot()
@@ -91,7 +104,8 @@ public static class IngestStaging
             return Path.Combine(localAppData, "Clapper", "staging", "clapper-events.jsonl");
         }
 
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".clapper", "staging", "clapper-events.jsonl");
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".clapper", "staging", "clapper-events.jsonl");
     }
 
     private static TakeMeta ResolveTake(ProjectStore store, Project project, string? takeId)
@@ -128,23 +142,26 @@ public static class IngestStaging
                 var root = doc.RootElement;
 
                 var at = root.GetProperty("at").GetString();
-                if (DateTimeOffset.TryParse(at, out var atParsed))
+                if (!DateTimeOffset.TryParse(at, out var atParsed))
                 {
-                    var t = atParsed.ToUnixTimeMilliseconds() / 1000.0 - take.StartedAt.ToUnixTimeMilliseconds() / 1000.0;
-
-                    var eventRec = new EventRecord
-                    {
-                        T = Math.Max(0, Math.Round(t, 3)),
-                        At = atParsed,
-                        Kind = EventKind.Command,
-                        Command = root.GetProperty("command").GetString()?.Trim(RedactionMarker),
-                        DurationMs = root.GetProperty("durationMs").GetInt64(),
-                        ExitCode = root.TryGetProperty("exitCode", out var exit) && exit.ValueKind != JsonValueKind.Null
-                            ? exit.GetInt32()
-                            : (int?)null,
-                    };
-                    events.Add(eventRec);
+                    continue;
                 }
+
+                var t = (atParsed - take.StartedAt).TotalSeconds;
+
+                events.Add(new EventRecord
+                {
+                    T = Math.Max(0, Math.Round(t, 3)),
+                    At = atParsed,
+                    Kind = EventKind.Command,
+                    Command = root.GetProperty("command").GetString(),
+                    DurationMs = root.TryGetProperty("durationMs", out var duration) && duration.ValueKind == JsonValueKind.Number
+                        ? duration.GetInt64()
+                        : null,
+                    ExitCode = root.TryGetProperty("exitCode", out var exit) && exit.ValueKind == JsonValueKind.Number
+                        ? exit.GetInt32()
+                        : null,
+                });
             }
             catch (Exception ex)
             {
