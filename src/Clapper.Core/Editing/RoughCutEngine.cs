@@ -96,8 +96,37 @@ public static class RoughCutEngine
         AddFlaggedRetakeCuts(events, candidates);
 
         var resolved = Resolve(candidates, takeDuration, opts);
-        return [.. resolved.Select(p => p with { TakeId = takeId })];
+
+        // Chapters come from marker events the user (or an agent) dropped while recording:
+        // they never overlap and never need the cut-resolution above, so they are appended.
+        var chapters = ChapterProposals(events, takeDuration);
+        var all = resolved.Select(p => p with { TakeId = takeId }).ToList();
+        for (var i = 0; i < chapters.Count; i++)
+        {
+            all.Add(chapters[i] with { Id = $"rc-{resolved.Count + i + 1:000}", TakeId = takeId });
+        }
+
+        return all;
     }
+
+    /// <summary>
+    /// Turns <c>marker</c> events labeled "chapter" into chapter proposals — the way a user marks
+    /// "Intro", "The build", "Wrap-up" while recording and gets a chapter list without any agent.
+    /// </summary>
+    private static IReadOnlyList<EditProposal> ChapterProposals(IReadOnlyList<EventRecord> events, double takeDuration) =>
+        events
+            .Where(e => e.Kind == EventKind.Marker
+                && string.Equals(e.Label, "chapter", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(e.Text))
+            .OrderBy(e => e.T)
+            .Select(e =>
+            {
+                var at = Math.Clamp(e.T, 0, takeDuration);
+                var proposal = NewProposal(EditKind.Chapter, at, at, $"chapter: {e.Text!.Trim()}", "user");
+                proposal.Text = e.Text.Trim();
+                return proposal;
+            })
+            .ToList();
 
     private static void AddFillerCuts(Transcript transcript, RoughCutOptions opts, List<EditProposal> candidates)
     {
@@ -144,6 +173,22 @@ public static class RoughCutEngine
         RoughCutOptions opts,
         List<EditProposal> candidates)
     {
+        if (transcript.Words.Count == 0)
+        {
+            // No speech was transcribed — a silent screen take, or transcription not run yet.
+            // There is no speech to protect, so every long command run is proposed as a build
+            // speed-up. Pause and dead-air detection needs word timings and is skipped.
+            if (opts.SpeedUpBuilds)
+            {
+                foreach (var record in events.Where(e => IsSpeedUpCandidate(e, opts)))
+                {
+                    candidates.Add(SpeedUpProposal(record, opts));
+                }
+            }
+
+            return;
+        }
+
         var gaps = transcript.FindGaps(Math.Min(opts.PauseThresholdSeconds, opts.DeadAirThresholdSeconds));
 
         foreach (var gap in gaps)
@@ -234,37 +279,43 @@ public static class RoughCutEngine
     {
         foreach (var record in events)
         {
-            if (record.Kind != EventKind.Command || record.DurationMs is not { } durationMs || record.Command is null)
+            if (!IsSpeedUpCandidate(record, opts))
             {
                 continue;
             }
 
-            var durationSeconds = durationMs / 1000.0;
-            if (durationSeconds < opts.MinBuildSeconds)
-            {
-                continue;
-            }
-
-            var commandStart = record.T;
-            var commandEnd = record.T + durationSeconds;
+            var commandEnd = record.T + record.DurationMs!.Value / 1000.0;
 
             // Only act when the command actually covers the silence we are looking at.
-            var overlap = Math.Min(commandEnd, gap.End) - Math.Max(commandStart, gap.Start);
+            var overlap = Math.Min(commandEnd, gap.End) - Math.Max(record.T, gap.Start);
             if (overlap <= 0)
             {
                 continue;
             }
 
-            var speed = Math.Clamp(opts.BuildSpeedFactor, 1.01, 16.0);
-            var proposal = NewProposal(
-                EditKind.SpeedUp,
-                commandStart,
-                commandEnd,
-                $"\"{TrimCommand(record.Command)}\" ran for {durationSeconds:0.0}s — sped up {speed:0.#}x instead of cut",
-                "rough-cut");
-            proposal.Speed = speed;
-            yield return proposal;
+            yield return SpeedUpProposal(record, opts);
         }
+    }
+
+    /// <summary>A command event worth proposing as a build speed-up: long enough, with a known duration.</summary>
+    private static bool IsSpeedUpCandidate(EventRecord record, RoughCutOptions opts) =>
+        record.Kind == EventKind.Command
+        && record.Command is not null
+        && record.DurationMs is { } durationMs
+        && durationMs / 1000.0 >= opts.MinBuildSeconds;
+
+    private static EditProposal SpeedUpProposal(EventRecord record, RoughCutOptions opts)
+    {
+        var durationSeconds = record.DurationMs!.Value / 1000.0;
+        var speed = Math.Clamp(opts.BuildSpeedFactor, 1.01, 16.0);
+        var proposal = NewProposal(
+            EditKind.SpeedUp,
+            record.T,
+            record.T + durationSeconds,
+            $"\"{TrimCommand(record.Command!)}\" ran for {durationSeconds:0.0}s — sped up {speed:0.#}x instead of cut",
+            "rough-cut");
+        proposal.Speed = speed;
+        return proposal;
     }
 
     private static void AddHeadAndTailTrims(Transcript transcript, double takeDuration, RoughCutOptions opts, List<EditProposal> candidates)
