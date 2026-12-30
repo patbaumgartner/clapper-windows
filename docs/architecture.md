@@ -10,7 +10,7 @@
 │   log · mcp                          courses · remixes             │
 ├────────────────────────────────────────────────────────────────────┤
 │                        Clapper.Mcp                                 │
-│            MCP stdio server · 18 tools · JSON-RPC 2.0              │
+│            MCP stdio server · 20 tools · JSON-RPC 2.0              │
 ├────────────────────────────────────────────────────────────────────┤
 │                       Clapper.Core                                 │
 │              (net10.0 — runs and is tested everywhere)             │
@@ -38,7 +38,7 @@ core and talks to it through plain interfaces. Why:
 
 ## How data flows
 
-### Recording (future app)
+### Recording (the app and `clapper record`)
 ```
 Windows.Graphics.Capture / WASAPI / MediaCapture
         → recorder state machine (preflight → recording → chunking → finalize)
@@ -80,11 +80,11 @@ src/
   Clapper.Core/        domain + engines + storage (net10.0, no dependencies)
   Clapper.Mcp/         MCP server (net10.0, depends on Core)
   Clapper.Cli/         clapper executable (net10.0, depends on Core + Mcp)
-  Clapper.App/         WPF desktop app (net10.0-windows) — in development
+  Clapper.App/         WPF desktop app (net10.0-windows, depends on Core)
 tests/
-  Clapper.Core.Tests/  domain, engines, store, masker, whisper parser (78 tests)
-  Clapper.Mcp.Tests/   protocol + tool behavior (17 tests)
-  Clapper.Cli.Tests/   CLI + full-pipeline end-to-end with real ffmpeg (5 tests)
+  Clapper.Core.Tests/  domain, engines, store, masker, whisper parser (112 tests)
+  Clapper.Mcp.Tests/   protocol + tool behavior (22 tests)
+  Clapper.Cli.Tests/   CLI + full-pipeline end-to-end with real ffmpeg (17 tests)
 docs/
   adr/                 architecture decision records
   use-cases.md         what works, proven by which test
@@ -94,7 +94,7 @@ docs/
   event-log.md         event format reference
   mcp-tools.md         tool reference for agent authors
 tools/
-  shell/               (planned) PowerShell event-log hook
+  shell/               PowerShell event-log hook
 ```
 
 ## Key types

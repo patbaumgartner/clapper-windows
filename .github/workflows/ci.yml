@@ -52,6 +52,7 @@ jobs:
 
       - name: Test
         run: dotnet test Clapper.slnx -c Release --no-build --logger "trx;LogFileName=results.trx"
+        # The WPF app has no tests; Clapper.App.csproj has IsTestProject unset so dotnet test skips it.
 
       - name: Upload test results
         if: always()

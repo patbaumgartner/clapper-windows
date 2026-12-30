@@ -81,5 +81,6 @@ Everything else is left alone — masking targets secret *shapes*, not prose.
 
 - **CLI:** `clapper log <project> --take <id> --kind command --command "…" --exit 0`
 - **MCP:** `flag_retake` (markers); more event-logging tools may be added.
-- **Shell hook (planned):** a PowerShell profile snippet that emits command start/end automatically.
+- **Shell hook:** `tools/shell/Clapper.Shell.psm1` — a PowerShell module that emits command start/end
+  automatically.
 - **Editor extension (planned):** focus events with file + line.
