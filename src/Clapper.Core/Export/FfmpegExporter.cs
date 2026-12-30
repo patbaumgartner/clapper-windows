@@ -99,7 +99,9 @@ public sealed class FfmpegExporter
         ExportProfile profile,
         string outputPath,
         VideoInfo source,
-        TimeSpan? timeout = null)
+        TimeSpan? timeout = null,
+        IReadOnlyList<EditProposal>? titles = null,
+        BrandKit? brandKit = null)
     {
         var sourceWidth = source.Width > 0 ? source.Width : 1920;
         var sourceHeight = source.Height > 0 ? source.Height : 1080;
@@ -107,10 +109,32 @@ public sealed class FfmpegExporter
         EnsureOutputDirectory(outputPath);
 
         var arguments = FfmpegCommandBuilder.BuildExportArguments(
-            inputPath, segments, profile, outputPath, sourceWidth, sourceHeight, source.HasAudio);
+            inputPath, segments, profile, outputPath, sourceWidth, sourceHeight, source.HasAudio, titles, brandKit);
 
         var exportTimeout = timeout ?? TimeSpan.FromHours(2);
         return _runner.Run(_ffmpeg, arguments, timeout: exportTimeout);
+    }
+
+    /// <summary>
+    /// Embeds chapters into an already-rendered file without re-encoding. Writes to a temporary
+    /// file first and moves it over the target, so a failed mux never destroys the export.
+    /// </summary>
+    public ProcessResult MuxChapters(string videoPath, string chaptersFilePath, string targetPath, TimeSpan? timeout = null)
+    {
+        var tempPath = targetPath + ".chapters-tmp.mp4";
+        var result = _runner.Run(_ffmpeg, FfmpegCommandBuilder.BuildChapterMuxArguments(videoPath, chaptersFilePath, tempPath),
+            timeout: timeout ?? TimeSpan.FromMinutes(10));
+
+        if (result.Success)
+        {
+            File.Move(tempPath, targetPath, overwrite: true);
+        }
+        else if (File.Exists(tempPath))
+        {
+            File.Delete(tempPath);
+        }
+
+        return result;
     }
 
     /// <summary>Arguments that extract a single PNG frame at <paramref name="time"/> seconds.</summary>

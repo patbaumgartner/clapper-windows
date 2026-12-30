@@ -300,4 +300,82 @@ public class RoughCutEngineTests
 
         Assert.DoesNotContain(proposals, p => p.Reason.Contains("restart"));
     }
+
+    // ---------------------------------------------------------------- chapters from markers
+
+    [Fact]
+    public void Chapter_markers_become_chapter_proposals()
+    {
+        var transcript = WordTimedTranscript((0.0, 1.0, "hello"));
+        var events = new List<EventRecord>
+        {
+            new() { T = 0.0, Kind = EventKind.Marker, Label = "chapter", Text = "Intro" },
+            new() { T = 8.0, Kind = EventKind.Marker, Label = "chapter", Text = " The build " },
+        };
+
+        var proposals = RoughCutEngine.Propose("take-1", transcript, events, 10.0);
+
+        var chapters = proposals.Where(p => p.Kind == EditKind.Chapter).ToList();
+        Assert.Equal(2, chapters.Count);
+        Assert.Equal("Intro", chapters[0].Text);
+        Assert.Equal(0.0, chapters[0].Start);
+        Assert.Equal("The build", chapters[1].Text); // trimmed
+        Assert.Equal(8.0, chapters[1].Start);
+        Assert.All(chapters, p => Assert.Equal("take-1", p.TakeId));
+        Assert.All(chapters, p => Assert.Equal(EditStatus.Proposed, p.Status));
+    }
+
+    [Fact]
+    public void Chapter_ids_continue_the_rough_cut_sequence()
+    {
+        var transcript = WordTimedTranscript(
+            (0.0, 0.5, "um"),
+            (1.0, 1.5, "hello"));
+        var events = new List<EventRecord>
+        {
+            new() { T = 5.0, Kind = EventKind.Marker, Label = "chapter", Text = "Mid" },
+        };
+
+        var proposals = RoughCutEngine.Propose("take-1", transcript, events, 10.0);
+
+        Assert.NotEmpty(proposals);
+        var ids = proposals.Select(p => p.Id).ToList();
+        Assert.Distinct(ids);
+        Assert.Equal(proposals.Count, ids.Count);
+    }
+
+    [Fact]
+    public void Without_a_transcript_long_commands_are_still_sped_up()
+    {
+        // A silent screen take with a shell hook: no speech to protect, so the event log alone
+        // drives the build speed-up.
+        var events = new List<EventRecord>
+        {
+            Command(10.0, "./mvnw test", 30000),
+            Command(50.0, "echo hi", 200), // too short to ever speed up
+        };
+
+        var proposals = RoughCutEngine.Propose("take-1", new Transcript(), events, 60.0);
+
+        var speedUp = Assert.Single(proposals, p => p.Kind == EditKind.SpeedUp);
+        Assert.Equal(10.0, speedUp.Start);
+        Assert.Equal(40.0, speedUp.End);
+        Assert.Equal(4.0, speedUp.Speed);
+    }
+
+    [Fact]
+    public void Other_marker_labels_do_not_become_chapters()
+    {
+        var transcript = WordTimedTranscript((0.0, 1.0, "hello"));
+        var events = new List<EventRecord>
+        {
+            new() { T = 2.0, Kind = EventKind.Marker, Label = "retake", Text = "start" },
+            new() { T = 3.0, Kind = EventKind.Marker, Label = "note", Text = "not a chapter" },
+            new() { T = 4.0, Kind = EventKind.Marker, Text = "no label either" },
+        };
+
+        var proposals = RoughCutEngine.Propose("take-1", transcript, events, 10.0);
+
+        Assert.DoesNotContain(proposals, p => p.Kind == EditKind.Chapter);
+    }
 }

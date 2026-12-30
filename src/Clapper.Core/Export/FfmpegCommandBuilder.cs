@@ -32,6 +32,8 @@ public static class FfmpegCommandBuilder
     /// <param name="sourceWidth">Width of the source video in pixels.</param>
     /// <param name="sourceHeight">Height of the source video in pixels.</param>
     /// <param name="hasAudio">True when the source has an audio stream.</param>
+    /// <param name="titles">Accepted title overlays (lower thirds); null or empty renders none.</param>
+    /// <param name="brandKit">Optional brand kit: letterbox color and title styling.</param>
     public static IReadOnlyList<string> BuildExportArguments(
         string inputPath,
         IReadOnlyList<RenderSegment> segments,
@@ -39,12 +41,17 @@ public static class FfmpegCommandBuilder
         string outputPath,
         int sourceWidth,
         int sourceHeight,
-        bool hasAudio)
+        bool hasAudio,
+        IReadOnlyList<EditProposal>? titles = null,
+        BrandKit? brandKit = null)
     {
         if (segments.Count == 0)
         {
             throw new ArgumentException("A render plan needs at least one segment.", nameof(segments));
         }
+
+        var brandColor = BrandColor(brandKit);
+        var titleList = (titles ?? []).Where(t => t.Kind == EditKind.Title && !string.IsNullOrWhiteSpace(t.Text)).ToList();
 
         var filters = new List<string>();
 
@@ -85,8 +92,27 @@ public static class FfmpegCommandBuilder
             }
 
             // Fit into the target frame, letterboxed when the aspect ratios differ.
-            filters.Add($"[{videoLabel}]scale={profile.Width}:{profile.Height}:force_original_aspect_ratio=decrease:flags=lanczos,pad={profile.Width}:{profile.Height}:(ow-iw)/2:(oh-ih)/2:color=black,fps=30[v{index}]");
-            concatInputs.Add($"[v{index}]");
+            filters.Add($"[{videoLabel}]scale={profile.Width}:{profile.Height}:force_original_aspect_ratio=decrease:flags=lanczos,pad={profile.Width}:{profile.Height}:(ow-iw)/2:(oh-ih)/2:color={brandColor},fps=30[v{index}]");
+
+            // Titles: lower-third text overlays whose window is mapped into this segment's output time.
+            // Multiple titles chain: each reads the previous filter's output.
+            var concatVideoLabel = $"v{index}";
+            var titleNumber = 0;
+            foreach (var title in titleList)
+            {
+                var overlay = BuildTitleFilter(title, segment, profile, brandKit);
+                if (overlay is null)
+                {
+                    continue;
+                }
+
+                var outputLabel = $"vt{index}_{titleNumber:00}";
+                filters.Add($"[{concatVideoLabel}]{overlay}[{outputLabel}]");
+                concatVideoLabel = outputLabel;
+                titleNumber++;
+            }
+
+            concatInputs.Add($"[{concatVideoLabel}]");
 
             if (hasAudio)
             {
@@ -133,6 +159,25 @@ public static class FfmpegCommandBuilder
         return arguments;
     }
 
+    /// <summary>
+    /// Arguments that embed a chapter file into an already-rendered MP4 without re-encoding
+    /// (stream copy). Verified against ffmpeg 9: the result reports the chapters via ffprobe.
+    ///
+    /// Note: the MP4 muxer stores chapters in a small <c>bin_data</c> metadata track (that is how
+    /// the QuickTime chapter spec works). Players and YouTube ignore the track for playback and
+    /// read the chapters from it — this is expected, not corruption.
+    /// </summary>
+    public static IReadOnlyList<string> BuildChapterMuxArguments(string videoPath, string chaptersPath, string outputPath) =>
+    [
+        "-y",
+        "-i", videoPath,
+        "-i", chaptersPath,
+        "-map_metadata", "1",
+        "-map_chapters", "1",
+        "-codec", "copy",
+        outputPath,
+    ];
+
     /// <summary>Converts a normalized region to even pixel coordinates for ffmpeg's crop filter.</summary>
     internal static (int X, int Y, int Width, int Height) PixelRegion(EditRegion region, int sourceWidth, int sourceHeight)
     {
@@ -148,6 +193,104 @@ public static class FfmpegCommandBuilder
         w = Math.Min(w, sourceWidth - x);
         h = Math.Min(h, sourceHeight - y);
         return (x, y, Math.Max(2, w), Math.Max(2, h));
+    }
+
+    /// <summary>
+    /// Builds one drawtext lower-third filter for a title whose window overlaps <paramref name="segment"/>,
+    /// or null when the title does not meaningfully overlap it. The title's source-time window is mapped
+    /// into the segment's output time (cuts remove footage, speed-ups compress it).
+    /// </summary>
+    internal static string? BuildTitleFilter(EditProposal title, RenderSegment segment, ExportProfile profile, BrandKit? brandKit)
+    {
+        if (string.IsNullOrWhiteSpace(title.Text))
+        {
+            return null;
+        }
+
+        var overlapStart = Math.Max(title.Start, segment.SourceStart);
+        var overlapEnd = Math.Min(title.End, segment.SourceEnd);
+        if (overlapEnd - overlapStart < 0.05)
+        {
+            return null;
+        }
+
+        var localStart = Math.Max(0, (overlapStart - segment.SourceStart) / segment.Speed);
+        var localEnd = Math.Min(segment.OutputDuration, (overlapEnd - segment.SourceStart) / segment.Speed);
+        if (localEnd - localStart < 0.05)
+        {
+            return null;
+        }
+
+        var fontSize = Math.Max(18, profile.Height / 18);
+        var boxBorder = Math.Max(6, fontSize / 3);
+        var margin = Math.Max(12, profile.Height / 14);
+        var boxColor = BrandColor(brandKit) + "@0.55";
+
+        var font = ResolveTitleFont();
+        var fontPart = font is null ? string.Empty : $"fontfile={QuoteFilterValue(font)}:";
+
+        return "drawtext=" + fontPart +
+            $"text={EscapeDrawText(title.Text!)}" +
+            $":fontsize={fontSize.ToString(CultureInfo.InvariantCulture)}" +
+            ":fontcolor=white:box=1" +
+            $":boxcolor={boxColor}" +
+            $":boxborderw={boxBorder.ToString(CultureInfo.InvariantCulture)}" +
+            ":x=(w-text_w)/2" +
+            $":y=h-th-{margin.ToString(CultureInfo.InvariantCulture)}" +
+            $":enable='between(t,{Fmt(localStart)},{Fmt(localEnd)})'";
+    }
+
+    /// <summary>
+    /// The brand's primary color as an ffmpeg color literal ("0xRRGGBB"), or black when no valid
+    /// brand kit color is set. Used for letterbox bars and title boxes.
+    /// </summary>
+    internal static string BrandColor(BrandKit? brandKit)
+    {
+        var hex = brandKit?.PrimaryColor;
+        if (hex is { Length: 7 } value && value[0] == '#' && value[1..].All(Uri.IsHexDigit))
+        {
+            return "0x" + value[1..].ToUpperInvariant();
+        }
+
+        return "black";
+    }
+
+    /// <summary>
+    /// Escapes title text for ffmpeg's drawtext filter. The value is single-quoted (the filtergraph
+    /// parser then treats its contents literally); inside, a literal backslash becomes "\\" and a
+    /// literal quote becomes '\''. A "%" that starts a "%{...}" expansion is a documented limitation:
+    /// title text should not contain filter expansion syntax.
+    /// </summary>
+    internal static string EscapeDrawText(string text)
+    {
+        var escaped = text.Replace("\\", "\\\\").Replace("'", "'\\''");
+        return "'" + escaped + "'";
+    }
+
+    private static string QuoteFilterValue(string value) => "'" + value.Replace("'", "'\\''") + "'";
+
+    /// <summary>
+    /// A bold system font for titles, resolved at build time. When nothing is found, drawtext falls
+    /// back to its own default (fontconfig), which is fine on most builds.
+    /// </summary>
+    internal static string? ResolveTitleFont()
+    {
+        foreach (var candidate in new[]
+        {
+            @"C:\Windows\Fonts\segoeuib.ttf", // Segoe UI Bold — every Windows 10/11 install
+            @"C:\Windows\Fonts\arialbd.ttf",  // Arial Bold fallback
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", // Ubuntu CI
+            "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",             // Arch
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",    // macOS dev machines
+        })
+        {
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
     }
 
     private static int Even(double value)

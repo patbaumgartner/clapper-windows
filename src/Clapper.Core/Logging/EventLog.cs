@@ -48,6 +48,11 @@ public sealed class EventLogWriter
 /// <summary>Reads back an events.jsonl file, skipping blank and malformed lines.</summary>
 public static class EventLogReader
 {
+    /// <summary>
+    /// Reads every record in the file, ordered by time. The log is append-only and can be written by
+    /// several producers (the app, the shell hook via ingest, agents), so append order is not
+    /// guaranteed to be chronological — reading sorts by <see cref="EventRecord.T"/> instead.
+    /// </summary>
     public static IReadOnlyList<EventRecord> ReadAll(string path)
     {
         if (!File.Exists(path))
@@ -70,6 +75,7 @@ public static class EventLogReader
             }
         }
 
+        records.Sort((a, b) => a.T.CompareTo(b.T)); // stable: equal times keep append order
         return records;
     }
 }
