@@ -18,7 +18,7 @@
 git clone https://github.com/patbaumgartner/clapper-windows.git
 cd clapper-windows
 dotnet build Clapper.slnx
-dotnet test Clapper.slnx        # 100 tests, ~30 s (the demo test renders a real MP4)
+dotnet test Clapper.slnx        # 151 tests, ~60 s (several render and record real MP4s)
 ```
 
 ## See the whole loop in 30 seconds
@@ -44,23 +44,35 @@ Accepted 4 edits — the 40s take became 14.3s (25.7s saved).
 Open `…\exports\demo-rough-cut.mp4` and watch the speed-up. Then poke around the project folder — the event log,
 the transcript, the proposals, the plan. It is all plain files ([ADR-0004](adr/0004-file-based-project-format.md)).
 
-## Your first real recording (current state)
+## Your first recording
 
-The Windows capture app is in development (see the [status table](../README.md#what-works-today)). Today you can
-record with any tool (Xbox Game Bar `Win+G`, OBS, …) and bring the file into Clapper:
+### Option A: the desktop app
 
-1. **Create a project and a take folder**, drop your video in, and tell Clapper about it:
+```powershell
+dotnet run --project src/Clapper.App
+```
 
-   ```powershell
-   clapper new "My tutorial"
-   # note the project id printed, then:
-   clapper log <projectId> --take <takeId> ...   # see below for takes
-   ```
+Create a project, pick mic/camera, press **● Record screen**, do your thing, press **■ Stop**. The take appears
+in the list; click **Rough cut** for an automatic first pass, accept or reject each proposal, then **Export video**.
 
-   Takes are created by the app for now; meanwhile you can create one through the store (the CLI will grow a
-   `clapper take add` command — tracked as an issue).
+### Option B: the CLI
 
-2. **Log what happened** while you record (or afterwards from your shell history):
+Record straight from the command line:
+
+```powershell
+clapper record <projectId> --title "My tutorial"          # whole screen, no mic
+clapper record <projectId> --mic --camera --title "Demo"  # everything
+```
+
+Already have a video (Game Bar, OBS, a screen studio)? Import it instead:
+
+```powershell
+clapper add <projectId> path\to\video.mp4 --title "Imported take"
+```
+
+Then the shared loop:
+
+1. **Log what happened** while you record (or afterwards from your shell history):
 
    ```powershell
    clapper log <projectId> --take <takeId> --kind command --command "./mvnw test" --duration-ms 19700 --exit 0
@@ -69,22 +81,29 @@ record with any tool (Xbox Game Bar `Win+G`, OBS, …) and bring the file into C
 
    Secrets are masked automatically. Typing is counted, never recorded.
 
-3. **Transcribe locally:**
+2. **Transcribe locally:**
 
    ```powershell
    clapper transcribe <projectId> --take <takeId> --language de
    ```
 
-4. **Rough cut:**
+3. **Rough cut:**
 
    ```powershell
    clapper rough-cut <projectId> --take <takeId>
+   ```
+
+4. **Accept proposals:**
+
+   ```powershell
+   clapper accept <projectId> --take <takeId> --id rc-001   # or --all
    ```
 
 5. **Export:**
 
    ```powershell
    clapper export <projectId> --take <takeId> --profile youtube
+   clapper export <projectId> --take <takeId> --profiles youtube,shorts   # remixes in one pass
    ```
 
 ## Transcription setup (whisper.cpp)

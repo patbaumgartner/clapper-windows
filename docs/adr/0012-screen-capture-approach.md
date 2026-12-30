@@ -1,36 +1,45 @@
-# ADR-0012: Windows capture approach — Windows.Graphics.Capture + WASAPI + MediaCapture
+# ADR-0012: Windows capture approach — ffmpeg gdigrab + dshow, chunked MP4
 
-- **Status:** Proposed (implementation in progress; this ADR records the chosen direction)
-- **Date:** 2026-12-28
+- **Status:** Accepted (shipped in 0.2.0)
+- **Date:** 2026-12-28 (direction), 2026-12-30 (revised to the shipped approach)
 
 ## Context
 
-The desktop app must record screen (+ optionally a specific window), camera, and microphone, write crash-safe
-files, and run preflight checks. This is Windows-only code; the rest of the system (ADR-0009) stays platform-free.
+The desktop app (and now `clapper record`) must record screen (+ optionally a specific window), camera, and
+microphone, write crash-safe files, and run preflight checks. This is Windows-only code; the rest of the system
+(ADR-0009) stays platform-free.
 
-## Decision (direction)
+The original direction (Windows.Graphics.Capture + WASAPI + MediaCapture interop) was proposed but not built.
+What shipped is an ffmpeg-based pipeline — the same engine that already renders exports, so one binary serves
+capture and render, and the command builder is pure and fully unit-tested.
 
-1. **Screen: Windows.Graphics.Capture (WGC)** via WinRT interop.
-   - Modern, GPU-accelerated, works on Windows 10 1903+, supports per-window and per-monitor capture, and
-     handles DPI correctly. This is what OBS and modern recorders use.
-   - Frames are delivered as `SoftwareBitmap`s; the recorder writes them to an encoder.
-2. **Audio: WASAPI** for both microphone (capture endpoint) and, optionally, system audio (loopback).
-3. **Camera: Windows.Media.Capture (MediaCapture)** for USB/webcam sources, composited or stored as a separate
-   take file (v1 stores camera as its own file, like Wrap's separate camera video).
-4. **Crash-safe takes:** the recorder writes in **15-minute chunks** to a container that survives an unclean
-   shutdown (MATROSKA while recording, remuxed to MP4 on finalize), matching Wrap's "a crash leaves a usable
-   file" rule. On next launch, the app offers to recover unfinished takes.
-5. **Preflight before every take:** check mic level, camera frame delivery, and free disk; surface one clear
-   line with one fix when something is wrong (the "never lose a take" rule).
-6. **All capture code lives in `Clapper.App` (or a `Clapper.Capture` assembly) behind interfaces** defined in
-   core, so the recording *state machine* (idle → preflight → recording → chunking → finalizing) is testable
-   off-Windows even though the capture itself is not.
+## Decision
+
+1. **Screen: ffmpeg `gdigrab`** (whole desktop by default, or a single window by title with `title=<name>`).
+   - Zero native interop: ffmpeg already on PATH is the only dependency, the same one exports use.
+   - 30 fps H.264 (CRF 23). Resolution follows the display; DPI handled by gdigrab.
+2. **Audio: ffmpeg `dshow`** for the microphone (default device auto-resolved via `ffmpeg -list_devices`).
+   Camera (if enabled) is recorded as a separate `camera.mp4` beside the take, never composited — v1 keeps the
+   A-roll/B-roll editing option open.
+3. **Crash-safe takes: the segment muxer writes 15-minute MP4 chunks** (`-f segment`), with the **GOP pinned to
+   2× the frame rate (60 frames at 30 fps)** so every chunk boundary lands on a keyframe. A crash or killed
+   process only ever loses the chunk being written — everything before it is on disk and finalizable. On
+   finalize, chunks are joined losslessly with the concat demuxer (`-c copy`).
+4. **`RecordingService` owns the lifecycle**: preflight (device resolution, ffmpeg probe), start, stop (graceful
+   `q` to stdin, with timeout fallback), crash-recovery finalize (probes chunks, drops a truncated last chunk),
+   and take creation. `KillRecording()` recovers a hung ffmpeg; chunks already on disk stay finalizable.
+5. **Synthetic test pattern** (`lavfi testsrc2 + sine`, `-re` paced to real time) replaces the screen in tests
+   and CI, so the entire record→finalize→take path is exercised with real ffmpeg, off-desktop.
+6. **All capture code lives in `Clapper.Core/Recording/`** as a pure command builder + thin process runner —
+   the lifecycle is unit-tested off-Windows (and the test-pattern path runs end-to-end anywhere ffmpeg runs).
 
 ## Consequences
 
-- Positive: native, performant, DPI-correct capture that matches what Windows users expect.
-- Positive: the recording state machine is unit-tested via interfaces (ADR-0009).
-- Negative: WinRT interop adds boilerplate and is only exercisable on Windows CI + manual runs.
-- Negative: WGC has quirks (DRM-protected content is black, some overlays excluded) — documented, not fought.
-- This ADR is **Proposed** until the capture path lands and is verified on a real Windows machine; it will be
-  flipped to Accepted with the implementation.
+- Positive: one ffmpeg dependency for capture *and* render; no WinRT interop boilerplate; command builder is
+  pure and 100% unit-tested; recording works identically for the CLI (`clapper record`), the desktop app, and
+  tests.
+- Positive: crash safety is structural (keyframe-aligned chunks), not best-effort cleanup.
+- Negative: gdigrab is GDI-based — DRM-protected content is black, and exclusive-fullscreen games may capture
+  black. Documented, not fought; WGC remains the upgrade path if hardware cursors or HDR capture are needed.
+- Negative: chunked H.264 + concat copy requires GOP pinning; fixed at the builder level.
+- Windows.Graphics.Capture stays the documented upgrade path for per-monitor capture, HDR, and hardware cursors.
