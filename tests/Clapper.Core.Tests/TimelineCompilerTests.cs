@@ -160,4 +160,78 @@ public class TimelineCompilerTests
         var fast = Assert.Single(segments, s => s.Speed == 2.0);
         Assert.Equal((10.0, 30.0), (fast.SourceStart, fast.SourceEnd));
     }
+
+    // ---------------------------------------------------------------- chapter mapping
+
+    [Fact]
+    public void MapToOutputTime_passes_through_when_nothing_was_cut()
+    {
+        var segments = TimelineCompiler.Compile("take-1", 100.0, []);
+
+        Assert.Equal(0.0, TimelineCompiler.MapToOutputTime(segments, 0));
+        Assert.Equal(42.5, TimelineCompiler.MapToOutputTime(segments, 42.5), 3);
+        Assert.Equal(100.0, TimelineCompiler.MapToOutputTime(segments, 100), 3);
+    }
+
+    [Fact]
+    public void MapToOutputTime_shifts_by_earlier_cuts()
+    {
+        // Cut 10..20: everything after 20 lands 10s earlier in the output.
+        var segments = TimelineCompiler.Compile("take-1", 100.0, [Edit(EditKind.Cut, 10, 20)]);
+
+        Assert.Equal(5.0, TimelineCompiler.MapToOutputTime(segments, 5), 3);
+        Assert.Equal(10.0, TimelineCompiler.MapToOutputTime(segments, 20), 3); // the cut boundary
+        Assert.Equal(40.0, TimelineCompiler.MapToOutputTime(segments, 50), 3);
+    }
+
+    [Fact]
+    public void MapToOutputTime_compresses_inside_speedups()
+    {
+        // Speed up 20..40 at 4x: 20s of source becomes 5s of output.
+        var segments = TimelineCompiler.Compile("take-1", 100.0, [Edit(EditKind.SpeedUp, 20, 40, speed: 4.0)]);
+
+        Assert.Equal(20.0, TimelineCompiler.MapToOutputTime(segments, 20), 3);
+        Assert.Equal(22.5, TimelineCompiler.MapToOutputTime(segments, 30), 3); // 10s in at 4x => +2.5s
+        Assert.Equal(25.0, TimelineCompiler.MapToOutputTime(segments, 40), 3);
+        // 90s: 20s normal + 5s (the 20s speed-up at 4x) + 50s normal = 75s of output.
+        Assert.Equal(75.0, TimelineCompiler.MapToOutputTime(segments, 90), 3);
+    }
+
+    [Fact]
+    public void MapToOutputTime_lands_cut_away_chapters_on_the_cut_boundary()
+    {
+        // A chapter at 15s inside a 10..20 cut must land where the cut ends, not into missing footage.
+        var segments = TimelineCompiler.Compile("take-1", 100.0, [Edit(EditKind.Cut, 10, 20)]);
+
+        Assert.Equal(10.0, TimelineCompiler.MapToOutputTime(segments, 15), 3);
+    }
+
+    [Fact]
+    public void MapChapters_prepends_Start_when_the_first_chapter_is_not_at_zero()
+    {
+        var segments = TimelineCompiler.Compile("take-1", 100.0, []);
+        var chapters = new List<(double At, string Title)> { (30, "The build"), (60, "Wrap-up") };
+
+        var mapped = TimelineCompiler.MapChaptersToOutput(segments, chapters);
+
+        Assert.Equal(3, mapped.Count);
+        Assert.Equal((0.0, "Start"), mapped[0]);
+        Assert.Equal((30.0, "The build"), mapped[1]);
+        Assert.Equal((60.0, "Wrap-up"), mapped[2]);
+    }
+
+    [Fact]
+    public void MapChapters_drops_chapters_that_collapse_onto_the_same_moment()
+    {
+        // Cut 10..20 swallows a chapter at 15; it lands on 10, next to the chapter already at 20→10.
+        var segments = TimelineCompiler.Compile("take-1", 100.0, [Edit(EditKind.Cut, 10, 20)]);
+        var chapters = new List<(double At, string Title)> { (0, "Intro"), (15, "Swallowed"), (20, "After") };
+
+        var mapped = TimelineCompiler.MapChaptersToOutput(segments, chapters);
+
+        Assert.Equal(2, mapped.Count);
+        Assert.Equal("Intro", mapped[0].Title);
+        Assert.Equal("After", mapped[1].Title);
+        Assert.Equal(10.0, mapped[1].At, 3);
+    }
 }

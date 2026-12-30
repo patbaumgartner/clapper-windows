@@ -95,6 +95,64 @@ public static class TimelineCompiler
             .Select(e => (e.Start, e.Text!.Trim()))
             .ToList();
 
+    /// <summary>
+    /// Maps a time in the source take to the time it lands at in the rendered output, accounting
+    /// for cuts before it and speed-ups inside it. A chapter at a source time that was cut away
+    /// lands on the boundary where the cut ends, so chapter markers never point into missing footage.
+    /// </summary>
+    public static double MapToOutputTime(IReadOnlyList<RenderSegment> segments, double sourceTime)
+    {
+        var output = 0.0;
+        foreach (var segment in segments)
+        {
+            if (sourceTime <= segment.SourceStart)
+            {
+                return output + Math.Max(0, sourceTime - segment.SourceStart) / segment.Speed;
+            }
+
+            if (sourceTime < segment.SourceEnd)
+            {
+                return output + (sourceTime - segment.SourceStart) / segment.Speed;
+            }
+
+            output += segment.OutputDuration;
+        }
+
+        return output; // at or past the end of the take
+    }
+
+    /// <summary>
+    /// Maps source-time chapters onto output time, keeps them ordered, merges chapters that collapse
+    /// onto the same output moment (the later one wins — its content survives), and guarantees the
+    /// first chapter starts at 0 so players and YouTube show a chapter list at all.
+    /// </summary>
+    public static IReadOnlyList<(double At, string Title)> MapChaptersToOutput(
+        IReadOnlyList<RenderSegment> segments,
+        IReadOnlyList<(double At, string Title)> chapters)
+    {
+        var mapped = new List<(double At, string Title)>();
+        foreach (var (at, title) in chapters)
+        {
+            var outputAt = Math.Round(MapToOutputTime(segments, at), 3);
+            if (mapped.Count > 0 && outputAt - mapped[^1].At < 0.05)
+            {
+                // Two chapters land on the same output moment (e.g. one was cut away): the later
+                // chapter wins, because its content survives in the output.
+                mapped[^1] = (outputAt, title);
+                continue;
+            }
+
+            mapped.Add((outputAt, title));
+        }
+
+        if (mapped.Count == 0 || mapped[0].At > 0.05)
+        {
+            mapped.Insert(0, (0, "Start"));
+        }
+
+        return mapped;
+    }
+
     private static bool Contains(EditProposal edit, double time) => time >= edit.Start && time < edit.End;
 
     private static IReadOnlyList<RenderSegment> MergeAdjacent(List<RenderSegment> segments)
