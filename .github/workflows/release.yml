@@ -30,15 +30,24 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Publish self-contained single file
+      - name: Publish self-contained single file (CLI)
         run: >
           dotnet publish src/Clapper.Cli -c Release -r ${{ matrix.rid }}
           --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
           -o out/${{ matrix.rid }}
 
+      - name: Publish WPF app (Windows only)
+        if: matrix.os == 'windows-latest'
+        run: >
+          dotnet publish src/Clapper.App -c Release -r win-x64
+          --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+          -o out/win-x64-app
+
       - name: Archive (windows)
         if: matrix.os == 'windows-latest'
-        run: Compress-Archive -Path out/${{ matrix.rid }}/* -DestinationPath clapper-${{ github.ref_name }}-${{ matrix.rid }}.zip
+        run: |
+          Compress-Archive -Path out/${{ matrix.rid }}/* -DestinationPath clapper-${{ github.ref_name }}-${{ matrix.rid }}.zip
+          Compress-Archive -Path out/win-x64-app/* -DestinationPath clapper-app-${{ github.ref_name }}-${{ matrix.rid }}.zip
         shell: pwsh
 
       - name: Archive (unix)
@@ -51,6 +60,7 @@ jobs:
         with:
           files: |
             clapper-${{ github.ref_name }}-win-x64.zip
+            clapper-app-${{ github.ref_name }}-win-x64.zip
             clapper-${{ github.ref_name }}-linux-x64.tar.gz
             clapper-${{ github.ref_name }}-osx-arm64.tar.gz
           generate_release_notes: true

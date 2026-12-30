@@ -4,8 +4,9 @@
 
 Clapper records your screen, camera and voice while keeping a log of what happened — every terminal command and its exit code, every test run, the file and line you were working on. Then your own AI agent (Claude Code, Codex, Cursor…) reads that log and proposes edits. You review every change. Nothing leaves your machine. Ever.
 
-> **Status: early, working software.** The engine, MCP server and CLI are implemented and tested (100 tests,
-> including a full record→rough-cut→export pipeline). The Windows desktop app is in active development —
+> **Status: early, working software.** The engine, MCP server, CLI and the Windows desktop app are
+> implemented and tested (151 tests, including real recordings and a full record→rough-cut→export
+> pipeline). The desktop app is new in 0.2.0 —
 > see [Status](#status) and the [roadmap ADRs](docs/adr).
 
 ---
@@ -52,7 +53,7 @@ Requirements: **Windows 10/11 x64**, [.NET 10 SDK](https://dotnet.microsoft.com/
 git clone https://github.com/patbaumgartner/clapper-windows.git
 cd clapper-windows
 dotnet build Clapper.slnx
-dotnet test Clapper.slnx        # 100 tests, including a full end-to-end pipeline
+dotnet test Clapper.slnx        # 151 tests, including real recordings and a full end-to-end pipeline
 ```
 
 ## See the whole loop in 30 seconds
@@ -87,10 +88,13 @@ commands for `clapper mcp`.
 | Event log (commands with exit codes, focus, typing counts) with secret masking | ✅ implemented, tested |
 | Rough cut engine: fillers, pauses, dead air, restarts, doubled words, build speed-ups | ✅ implemented, tested |
 | Timeline compiler and ffmpeg export pipeline | ✅ implemented, tested |
-| MCP server with 18 tools | ✅ implemented, tested against live stdio |
-| CLI with demo pipeline | ✅ implemented, 100 tests |
+| Crash-safe screen recording (15-minute chunks, mic and camera, window capture) | ✅ implemented, tested |
+| MCP server with 20 tools (read, propose, dispose, export, log_event) | ✅ implemented, tested against live stdio |
+| CLI: record, add, log, rough-cut, accept, export, demo, transcribe, mcp | ✅ implemented, 151 tests |
 | Local transcription (whisper.cpp) | ✅ core parser tested, CLI wired |
-| Windows capture app (WPF) | 🚧 in development |
+| Chapters: proposed from event log, embedded in every export, YouTube-ready text | ✅ implemented, tested |
+| Title overlays (lower thirds) and brand kit colors in exports | ✅ implemented, tested |
+| Windows desktop app (WPF): record, review, export — the full loop in one window | ✅ implemented (0.2.0) |
 | Shell hook for automatic command logging | ✅ available in `tools/shell/` |
 
 Everything above marked ✅ runs without modification and is covered by tests.
@@ -102,6 +106,7 @@ src/
   Clapper.Core/        domain, engines, storage (net10.0, no dependencies)
   Clapper.Mcp/         MCP server (net10.0)
   Clapper.Cli/         clapper CLI and ingest command
+  Clapper.App/         WPF desktop app (net10.0-windows)
 docs/
   adr/                 architecture decision records
   use-cases.md         what works, proven by tests

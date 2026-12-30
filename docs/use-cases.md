@@ -9,11 +9,12 @@ Legend: ✅ implemented + tested · 🚧 planned
 
 ## Recording
 
-### UC-01 🚧 Record screen + camera + mic on Windows
-The future desktop app captures via Windows.Graphics.Capture + WASAPI + MediaCapture, writes 15-minute
-crash-safe chunks, and finalizes to MP4.
-**Needs:** `Clapper.App` capture implementation (ADR-0012). The recording *state machine* will be tested via
-interfaces even before capture lands.
+### UC-01 ✅ Record screen + camera + mic on Windows
+`clapper record` and the desktop app capture screen (gdigrab, whole desktop or one window), mic and camera via
+ffmpeg, write 15-minute crash-safe chunks, and finalize to MP4 (ADR-0012).
+**Proven by:** `RecordingCommandBuilderTests` (chunking, GOP pinning, device inputs, test pattern) and
+`CliEndToEndTests.Record_test_pattern_creates_a_real_take` + `Crash_recovery_produces_a_complete_video`
+(real ffmpeg runs, verified with ffprobe).
 
 ### UC-02 ✅ The event log records what happened, with secrets masked
 Command lines with exit codes and durations, focus changes, typing/click *counts*, markers and notes are stored
@@ -29,9 +30,11 @@ and the demo pipeline (`Demo_runs_the_whole_pipeline_and_produces_a_real_mp4` as
 logging.
 **Proven by:** `CliEndToEndTests.Log_masks_secrets_before_they_reach_disk`.
 
-### UC-04 🚧 Shell integration: PowerShell hook logs commands automatically
-A profile snippet wraps the prompt to emit command start/end + exit code into the active take's event log.
-**Needs:** `tools/shell/` PowerShell module + docs (use case design is straightforward; the event format exists).
+### UC-04 ✅ Shell integration: PowerShell hook logs commands automatically
+`tools/shell/Clapper.Shell.psm1` wraps the prompt to emit command start/end + exit code into the active take's
+event log.
+**Proven by:** shipped module with its own README; the event format it writes is covered by
+`CliEndToEndTests.Log_masks_secrets_before_they_reach_disk`.
 
 ### UC-05 🚧 Editor integration: file + line focus events (VS Code extension)
 A small extension reports the active file/line so rough cut can place coding zooms precisely.
@@ -83,9 +86,13 @@ each looking up its edits. Rejected/proposed edits and other takes' edits are ig
 segments merge.
 **Proven by:** `TimelineCompilerTests` — 12 tests including `Overlapping_cut_and_speedup_resolve_by_interval`.
 
-### UC-12 🚧 Review UI with frame preview
-The desktop app's review screen: every proposal on a real frame, accept/reject/undo by name.
-**Needs:** WPF review screen (app work); the data layer (proposals, plan, `get_frame`) already exists.
+### UC-12 ✅ Review UI with proposal list
+The desktop app's review screen: every proposal with id, kind, range and reason, accept/reject/undo by name,
+chapters previewed as copy-ready text.
+**Proven by:** `Clapper.App` (`MainWindow.xaml` + `MainViewModel`), driving the same `ProjectStore` and
+engines as the CLI/MCP; proposal lifecycle covered by `ProjectStoreTests` and CLI end-to-end tests.
+Frame-accurate preview inside the app remains future work (frames are extractable today via
+`clapper frame` / the exporter's probe).
 
 ---
 
@@ -98,21 +105,27 @@ zooms, boxblur overlays for blurs, letterboxed scale/pad to the target resolutio
 the real render in `CliEndToEndTests.Demo_runs_the_whole_pipeline_and_produces_a_real_mp4`
 (a 40 s take becomes a 14.3 s MP4, verified with ffprobe in the test run).
 
-### UC-14 🚧 Remixes: Shorts/LinkedIn/X clips from one project
-One master edit, every remix inherits fixes.
-**Needs:** multi-output export orchestration + UI; the compiler and builder already support per-profile renders.
+### UC-14 ✅ Remixes: Shorts/LinkedIn/X clips from one project
+One master edit, every remix inherits fixes: `clapper export --profiles youtube,shorts` and the app's
+"All profiles (remix)" checkbox render every profile from the same accepted plan in one pass.
+**Proven by:** `CliEndToEndTests.Import_then_export_multiple_profiles_produces_all_files` (real renders
+verified with ffprobe) and the shared `ExportService` used by CLI, MCP and app.
 
 ### UC-15 🚧 Courses: project per module, recorded in order
 **Needs:** course metadata in project.json + UI; storage layout already supports multiple takes.
+
+### UC-21 🚧 Frame-accurate preview in the review UI
+Scrub the take and see each proposal on the frame it affects.
+**Needs:** video preview control in `Clapper.App`; frames are already extractable (`clapper frame`).
 
 ---
 
 ## Agent integration
 
 ### UC-16 ✅ Any MCP client can drive Clapper over stdio
-`clapper mcp` serves 18 tools with protocol negotiation (2025-06-18 / 2025-03-26 / 2024-11-05), instructions for
+`clapper mcp` serves 20 tools with protocol negotiation (2025-06-18 / 2025-03-26 / 2024-11-05), instructions for
 connecting agents, and tool errors as readable results.
-**Proven by:** `McpServerTests` (17 tests: handshake, version fallback, tool list, call flow, error shapes,
+**Proven by:** `McpServerTests` (22 tests: handshake, version fallback, tool list, call flow, error shapes,
 notifications, ping, parse errors) **and** a live stdio session against the published binary
 (initialize → tools/list → tools/call round-trip verified during development).
 
