@@ -1,15 +1,22 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Clapper.Core.Domain;
+using Clapper.Core.Export;
+using Clapper.Core.Runtime;
 using Xunit;
 
 namespace Clapper.Cli.Tests;
 
 /// <summary>
 /// End-to-end tests that run the real CLI, including the demo pipeline with real ffmpeg.
-/// Skipped automatically when ffmpeg is not installed.
+/// Tests that need ffmpeg are reported as <em>skipped</em> (visible in the test report) when
+/// ffmpeg is not installed — never as a silent pass. CI installs ffmpeg on every runner, so
+/// the real renders always run there.
 /// </summary>
 public class CliEndToEndTests : IDisposable
 {
+    private static readonly Lazy<bool> FfmpegAvailable = new(DetectFfmpeg);
+
     private readonly string _root;
 
     public CliEndToEndTests()
@@ -27,32 +34,29 @@ public class CliEndToEndTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private static bool FfmpegAvailable
+    private static bool DetectFfmpeg()
     {
-        get
+        var process = new Process
         {
-            var process = new Process
+            StartInfo = new ProcessStartInfo
             {
-                StartInfo = new ProcessStartInfo
-                {
-                    FileName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "ffmpeg.exe" : "ffmpeg",
-                    Arguments = "-version",
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                },
-            };
+                FileName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "ffmpeg.exe" : "ffmpeg",
+                Arguments = "-version",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            },
+        };
 
-            try
-            {
-                process.Start();
-                process.WaitForExit(5000);
-                return process.ExitCode == 0;
-            }
-            catch
-            {
-                return false;
-            }
+        try
+        {
+            process.Start();
+            process.WaitForExit(5000);
+            return process.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -62,6 +66,13 @@ public class CliEndToEndTests : IDisposable
         var stderr = new StringWriter();
         var exitCode = CliApp.Run([.. args, "--root", _root], stdout, stderr);
         return (exitCode, stdout.ToString(), stderr.ToString());
+    }
+
+    private static (double DurationSeconds, int Width, int Height, bool HasVideo, bool HasAudio) ProbeMedia(string path)
+    {
+        var exporter = new Clapper.Core.Export.FfmpegExporter(new Clapper.Core.Runtime.ProcessRunner());
+        var info = exporter.Probe(path);
+        return (info.DurationSeconds ?? -1, info.Width, info.Height, info.Width > 0, info.HasAudio);
     }
 
     [Fact]
@@ -108,14 +119,10 @@ public class CliEndToEndTests : IDisposable
         Assert.Contains("[redacted]", record.Command!);
     }
 
-    [Fact]
+    [SkippableFact]
     public void Demo_runs_the_whole_pipeline_and_produces_a_real_mp4()
     {
-        if (!FfmpegAvailable)
-        {
-            // Nothing to do without ffmpeg; the unit tests still cover the logic.
-            return;
-        }
+        Skip.If(!FfmpegAvailable.Value, "ffmpeg is not on PATH — install it to run the real render (CI always has it).");
 
         var result = RunCli("demo");
 
@@ -134,6 +141,14 @@ public class CliEndToEndTests : IDisposable
             .Single();
         Assert.True(new FileInfo(exportPath).Length > 10_000, "exported file should have real content");
 
+        // Verify the rendered file with ffprobe: right resolution, real duration, video+audio streams.
+        var probe = ProbeMedia(exportPath);
+        Assert.Equal(1920, probe.Width);
+        Assert.Equal(1080, probe.Height);
+        Assert.True(probe.HasVideo);
+        Assert.True(probe.HasAudio);
+        Assert.InRange(probe.DurationSeconds, 13.5, 15.5); // the 40s take became ~14.3s
+
         // The secret in the demo event log must be masked on disk.
         var eventsPath = Directory
             .EnumerateFiles(Path.Combine(_root, "projects"), "events.jsonl", SearchOption.AllDirectories)
@@ -141,6 +156,92 @@ public class CliEndToEndTests : IDisposable
         var raw = File.ReadAllText(eventsPath);
         Assert.DoesNotContain("sk-demo-", raw);
         Assert.Contains("[redacted]", raw);
+    }
+
+    [Fact]
+    public void Ingest_folds_staged_events_into_the_log_masked_and_readable()
+    {
+        var stagingDir = Path.Combine(_root, "staging");
+        Directory.CreateDirectory(stagingDir);
+        Environment.SetEnvironmentVariable("CLAPPER_STAGING_DIR", stagingDir);
+        try
+        {
+            var created = RunCli("new", "Ingest Check");
+            var projectId = ProjectIdFrom(created.StdOut);
+
+            var store = new Clapper.Core.Storage.ProjectStore(_root);
+            var project = store.LoadProject(projectId)!;
+            var take = store.CreateTake(project.Id, "Take 1");
+
+            // A staged event from the shell hook, with a secret in the command line.
+            var secret = "ghp_" + "ABCDEFGHIJ1234567890abcdefghij";
+            var at = take.StartedAt.AddSeconds(5).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffzzz", System.Globalization.CultureInfo.InvariantCulture);
+            File.WriteAllText(Path.Combine(stagingDir, "clapper-events.jsonl"),
+                $"{{\"at\":\"{at}\",\"kind\":\"command\",\"command\":\"git push --token={secret}\",\"durationMs\":1200,\"exitCode\":0}}");
+
+            var ingested = RunCli("ingest", projectId, "--take", take.Id);
+            Assert.Equal(0, ingested.ExitCode);
+            Assert.Contains("Ingested 1 event(s)", ingested.StdOut);
+
+            // The event is readable through the store (camelCase round-trip works).
+            var events = store.LoadEvents(project.Id, take.Id);
+            var record = Assert.Single(events);
+            Assert.Equal(Clapper.Core.Domain.EventKind.Command, record.Kind);
+            Assert.Equal(5.0, record.T, 1); // ~5s after the take started
+            Assert.Equal(1200, record.DurationMs);
+            Assert.Equal(0, record.ExitCode);
+
+            // The secret never reached disk, in any casing.
+            Assert.DoesNotContain("ABCDEFGHIJ1234567890", record.Command!);
+            Assert.Contains("[redacted]", record.Command!);
+            var raw = File.ReadAllText(store.EventsPath(project.Id, take.Id));
+            Assert.DoesNotContain("\"Kind\":", raw); // PascalCase property names would mean a broken round-trip
+            Assert.Contains("\"kind\":\"Command\"", raw); // the canonical camelCase JSONL shape
+            Assert.DoesNotContain(secret, raw);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CLAPPER_STAGING_DIR", null);
+        }
+    }
+
+    [Fact]
+    public void Ingest_is_idempotent_but_keeps_legitimate_command_repeats()
+    {
+        var stagingDir = Path.Combine(_root, "staging");
+        Directory.CreateDirectory(stagingDir);
+        Environment.SetEnvironmentVariable("CLAPPER_STAGING_DIR", stagingDir);
+        try
+        {
+            var created = RunCli("new", "Ingest Dedup");
+            var projectId = ProjectIdFrom(created.StdOut);
+
+            var store = new Clapper.Core.Storage.ProjectStore(_root);
+            var project = store.LoadProject(projectId)!;
+            var take = store.CreateTake(project.Id, "Take 1");
+
+            var stagingPath = Path.Combine(stagingDir, "clapper-events.jsonl");
+            var first = take.StartedAt.AddSeconds(2).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffzzz", System.Globalization.CultureInfo.InvariantCulture);
+            var second = take.StartedAt.AddSeconds(30).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffzzz", System.Globalization.CultureInfo.InvariantCulture);
+            File.WriteAllText(stagingPath,
+                $"{{\"at\":\"{first}\",\"kind\":\"command\",\"command\":\"./mvnw test\",\"durationMs\":8000,\"exitCode\":0}}\n" +
+                $"{{\"at\":\"{second}\",\"kind\":\"command\",\"command\":\"./mvnw test\",\"durationMs\":7000,\"exitCode\":0}}\n");
+
+            var firstRun = RunCli("ingest", projectId, "--take", take.Id);
+            Assert.Contains("Ingested 2 event(s)", firstRun.StdOut);
+
+            // Running ingest again changes nothing: the same staged events are already in the log.
+            var secondRun = RunCli("ingest", projectId, "--take", take.Id);
+            Assert.Contains("Ingested 0 event(s)", secondRun.StdOut);
+
+            var events = store.LoadEvents(project.Id, take.Id);
+            Assert.Equal(2, events.Count); // the same command at a different time is kept, not deduped
+            Assert.All(events, e => Assert.Equal("./mvnw test", e.Command));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CLAPPER_STAGING_DIR", null);
+        }
     }
 
     [Fact]
@@ -162,5 +263,439 @@ public class CliEndToEndTests : IDisposable
         Assert.True(options.Has("flag"));
         Assert.Null(options.Value("flag"));
         Assert.Equal("42", options.Value("other"));
+    }
+
+    // ---------------------------------------------------------------- helpers for video-backed tests
+
+    private static bool Ffmpeg => FfmpegAvailable.Value;
+
+    /// <summary>
+    /// Seeds a project with one take whose video is a real synthesized file, so export/chapter/frame
+    /// tests run against actual media rather than mocks.
+    /// </summary>
+    private (string ProjectId, TakeMeta Take) SeedProjectWithVideo(double durationSeconds, string name = "Video project")
+    {
+        var created = RunCli("new", name);
+        Assert.Equal(0, created.ExitCode);
+        var projectId = ProjectIdFrom(created.StdOut);
+
+        var store = new Clapper.Core.Storage.ProjectStore(_root);
+        var project = store.LoadProject(projectId)!;
+        var take = store.CreateTake(project.Id, "Take 1");
+
+        var takeDirectory = store.TakeDirectory(project.Id, take.Id);
+        Directory.CreateDirectory(takeDirectory);
+        var videoPath = Path.Combine(takeDirectory, "video.mp4");
+
+        var synth = new ProcessRunner().Run("ffmpeg",
+        [
+            "-y", "-v", "error",
+            "-f", "lavfi", "-i", $"testsrc2=size=640x360:rate=30:duration={durationSeconds:0}",
+            "-f", "lavfi", "-i", $"sine=frequency=440:sample_rate=44100:duration={durationSeconds:0}",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-shortest",
+            videoPath,
+        ], timeout: TimeSpan.FromMinutes(5));
+        Assert.True(synth.Success, $"video synthesis failed: {synth.StdErr}");
+
+        var exporter = new FfmpegExporter(new ProcessRunner());
+        var source = exporter.Probe(videoPath);
+
+        take.VideoFile = "video.mp4";
+        take.DurationSeconds = source.DurationSeconds ?? durationSeconds;
+        take.SourceWidth = source.Width;
+        take.SourceHeight = source.Height;
+        take.HasAudio = source.HasAudio;
+        store.SaveTake(project.Id, take);
+
+        return (projectId, store.LoadTake(project.Id, take.Id)!);
+    }
+
+    private static void SeedTranscript(Clapper.Core.Storage.ProjectStore store, string projectId, string takeId, params (double Start, double End, string Text)[] words)
+    {
+        var transcript = new Transcript { Language = "en-US", HasWordTimings = true };
+        foreach (var (start, end, text) in words)
+        {
+            transcript.Words.Add(new TranscriptWord { Start = start, End = end, Text = text });
+        }
+
+        store.SaveTranscript(projectId, takeId, transcript);
+    }
+
+    /// <summary>Reads the chapters embedded in a media file with ffprobe.</summary>
+    private static List<(double At, string Title)> ProbeChapters(string videoPath)
+    {
+        var result = new ProcessRunner().Run("ffprobe",
+        [
+            "-v", "error",
+            "-print_format", "json",
+            "-show_chapters",
+            videoPath,
+        ], timeout: TimeSpan.FromMinutes(2));
+
+        Assert.True(result.Success, $"ffprobe failed: {result.StdErr}");
+        using var document = System.Text.Json.JsonDocument.Parse(result.StdOut);
+
+        var chapters = new List<(double At, string Title)>();
+        if (document.RootElement.TryGetProperty("chapters", out var array)
+            && array.ValueKind == System.Text.Json.JsonValueKind.Array)
+        {
+            foreach (var chapter in array.EnumerateArray())
+            {
+                // ffprobe reports start_time as a decimal string ("0.000000").
+                var start = double.Parse(chapter.GetProperty("start_time").GetString()!, System.Globalization.CultureInfo.InvariantCulture);
+                var title = chapter.TryGetProperty("tags", out var tags)
+                    && tags.TryGetProperty("title", out var titleElement)
+                        ? titleElement.GetString() ?? string.Empty
+                        : string.Empty;
+                chapters.Add((start, title));
+            }
+        }
+
+        return chapters;
+    }
+
+    // ---------------------------------------------------------------- review workflow
+
+    [Fact]
+    public void Review_workflow_lists_accepts_rejects_and_undoes_by_name()
+    {
+        var created = RunCli("new", "Review");
+        var projectId = ProjectIdFrom(created.StdOut);
+
+        var store = new Clapper.Core.Storage.ProjectStore(_root);
+        var project = store.LoadProject(projectId)!;
+        var take = store.CreateTake(project.Id, "Take 1");
+        take.DurationSeconds = 20;
+        store.SaveTake(project.Id, take);
+
+        SeedTranscript(store, project.Id, take.Id,
+            (0.0, 0.5, "So"),
+            (0.5, 0.9, "um,"),
+            (1.0, 1.5, "today"),
+            (1.5, 2.0, "we"),
+            (2.0, 2.5, "build"));
+
+        var roughCut = RunCli("rough-cut", projectId);
+        Assert.Equal(0, roughCut.ExitCode);
+        Assert.Contains("proposal(s)", roughCut.StdOut);
+
+        var listed = RunCli("proposals", projectId);
+        Assert.Equal(0, listed.ExitCode);
+        Assert.Contains("filler", listed.StdOut);
+        Assert.Contains("waiting", listed.StdOut);
+
+        var proposals = store.ListProposals(project.Id, EditStatus.Proposed);
+        Assert.NotEmpty(proposals);
+        var target = proposals[0];
+
+        // Accept moves it into the plan.
+        var accepted = RunCli("accept", projectId, target.Id);
+        Assert.Equal(0, accepted.ExitCode);
+        Assert.Contains("Accepted", accepted.StdOut);
+        Assert.Contains(store.LoadPlan(project.Id), p => p.Id == target.Id);
+
+        // Rejecting another keeps it out of the plan, forever.
+        var stillProposed = store.ListProposals(project.Id, EditStatus.Proposed);
+        var other = stillProposed.Count > 0 ? stillProposed[0] : null;
+        if (other is not null)
+        {
+            var rejected = RunCli("reject", projectId, other.Id);
+            Assert.Equal(0, rejected.ExitCode);
+            Assert.DoesNotContain(store.LoadPlan(project.Id), p => p.Id == other.Id);
+            Assert.Equal(EditStatus.Rejected, store.LoadProposal(project.Id, other.Id)!.Status);
+        }
+
+        // Undo puts the accepted edit back to proposed and out of the plan.
+        var undone = RunCli("undo", projectId, target.Id);
+        Assert.Equal(0, undone.ExitCode);
+        Assert.DoesNotContain(store.LoadPlan(project.Id), p => p.Id == target.Id);
+        Assert.Equal(EditStatus.Proposed, store.LoadProposal(project.Id, target.Id)!.Status);
+    }
+
+    [Fact]
+    public void Events_command_shows_and_filters_the_log()
+    {
+        var created = RunCli("new", "Events");
+        var projectId = ProjectIdFrom(created.StdOut);
+
+        var store = new Clapper.Core.Storage.ProjectStore(_root);
+        var project = store.LoadProject(projectId)!;
+        var take = store.CreateTake(project.Id, "Take 1");
+
+        var writer = store.OpenEventLog(project.Id, take.Id);
+        writer.Append(new EventRecord { T = 3.0, Kind = EventKind.Command, Command = "./mvnw test", DurationMs = 8000, ExitCode = 0 });
+        writer.Append(new EventRecord { T = 5.0, Kind = EventKind.Focus, App = "Code", File = "Program.cs", Line = 44 });
+
+        var all = RunCli("events", projectId);
+        Assert.Equal(0, all.ExitCode);
+        Assert.Contains("./mvnw test", all.StdOut);
+        Assert.Contains("Program.cs:44", all.StdOut);
+
+        var onlyCommands = RunCli("events", projectId, "--kind", "command");
+        Assert.Contains("./mvnw test", onlyCommands.StdOut);
+        Assert.DoesNotContain("Program.cs", onlyCommands.StdOut);
+
+        var windowed = RunCli("events", projectId, "--since", "4");
+        Assert.DoesNotContain("./mvnw test", windowed.StdOut); // at 3.0s, before the window
+        Assert.Contains("Program.cs", windowed.StdOut);
+    }
+
+    // ---------------------------------------------------------------- chapters and frames
+
+    [SkippableFact]
+    public void Chapters_command_shows_output_time_and_youtube_format()
+    {
+        Skip.If(!Ffmpeg, "ffmpeg is not on PATH.");
+
+        var (projectId, take) = SeedProjectWithVideo(12);
+
+        var store = new Clapper.Core.Storage.ProjectStore(_root);
+        var writer = store.OpenEventLog(projectId, take.Id);
+        writer.Append(new EventRecord { T = 0.0, Kind = EventKind.Marker, Label = "chapter", Text = "Intro" });
+        writer.Append(new EventRecord { T = 6.0, Kind = EventKind.Marker, Label = "chapter", Text = "The middle" });
+
+        SeedTranscript(store, projectId, take.Id, (0.0, 1.0, "hello"), (5.0, 6.0, "world"));
+        Assert.Equal(0, RunCli("rough-cut", projectId).ExitCode);
+
+        // Accept the chapter proposals.
+        foreach (var chapter in store.ListProposals(projectId, EditStatus.Proposed).Where(p => p.Kind == EditKind.Chapter))
+        {
+            Assert.Equal(0, RunCli("accept", projectId, chapter.Id).ExitCode);
+        }
+
+        var chapters = RunCli("chapters", projectId);
+        Assert.Equal(0, chapters.ExitCode);
+        Assert.Contains("Intro", chapters.StdOut);
+        Assert.Contains("The middle", chapters.StdOut);
+
+        var youtube = RunCli("chapters", projectId, "--youtube");
+        Assert.Equal(0, youtube.ExitCode);
+        Assert.Contains("0:00 Intro", youtube.StdOut);
+        Assert.Contains("0:06 The middle", youtube.StdOut);
+    }
+
+    [SkippableFact]
+    public void Export_embeds_accepted_chapters_into_the_mp4()
+    {
+        Skip.If(!Ffmpeg, "ffmpeg is not on PATH.");
+
+        var (projectId, take) = SeedProjectWithVideo(12);
+
+        var store = new Clapper.Core.Storage.ProjectStore(_root);
+        var writer = store.OpenEventLog(projectId, take.Id);
+        writer.Append(new EventRecord { T = 0.0, Kind = EventKind.Marker, Label = "chapter", Text = "Intro" });
+        writer.Append(new EventRecord { T = 8.0, Kind = EventKind.Marker, Label = "chapter", Text = "Wrap-up" });
+
+        SeedTranscript(store, projectId, take.Id, (0.0, 1.0, "hello"), (5.0, 6.0, "world"));
+        Assert.Equal(0, RunCli("rough-cut", projectId).ExitCode);
+        foreach (var chapter in store.ListProposals(projectId, EditStatus.Proposed).Where(p => p.Kind == EditKind.Chapter))
+        {
+            Assert.Equal(0, RunCli("accept", projectId, chapter.Id).ExitCode);
+        }
+
+        var exported = RunCli("export", projectId, "--out", Path.Combine(_root, "with-chapters.mp4"));
+        Assert.Equal(0, exported.ExitCode);
+
+        var chapters = ProbeChapters(Path.Combine(_root, "with-chapters.mp4"));
+        Assert.Equal(2, chapters.Count);
+        Assert.Equal("Intro", chapters[0].Title);
+        Assert.Equal(0.0, chapters[0].At, 1);
+        Assert.Equal("Wrap-up", chapters[1].Title);
+        Assert.Equal(8.0, chapters[1].At, 1);
+    }
+
+    [SkippableFact]
+    public void Export_with_multiple_profiles_renders_every_remix()
+    {
+        Skip.If(!Ffmpeg, "ffmpeg is not on PATH.");
+
+        var (projectId, _) = SeedProjectWithVideo(4, "Remix project");
+
+        var exported = RunCli("export", projectId, "--profiles", "youtube,shorts");
+        Assert.Equal(0, exported.ExitCode);
+
+        var files = Directory.GetFiles(Path.Combine(_root, "projects"), "*.mp4", SearchOption.AllDirectories)
+            .Where(f => f.Contains("exports"))
+            .ToList();
+        Assert.Equal(2, files.Count);
+
+        var sizes = files.Select(ProbeMedia).ToList();
+        Assert.Contains(sizes, s => s.Width == 1920 && s.Height == 1080); // youtube
+        Assert.Contains(sizes, s => s.Width == 1080 && s.Height == 1920); // shorts
+    }
+
+    [SkippableFact]
+    public void Frame_command_extracts_a_real_png()
+    {
+        Skip.If(!Ffmpeg, "ffmpeg is not on PATH.");
+
+        var (projectId, take) = SeedProjectWithVideo(6, "Frame project");
+
+        var framePath = Path.Combine(_root, "frame.png");
+        var result = RunCli("frame", projectId, "--time", "2.5", "--out", framePath);
+        Assert.Equal(0, result.ExitCode);
+        Assert.True(File.Exists(framePath));
+        Assert.True(new FileInfo(framePath).Length > 1_000, "the PNG should have real content");
+        Assert.NotNull(take); // seeded take exists
+    }
+
+    // ---------------------------------------------------------------- import and transcript-less editing
+
+    [SkippableFact]
+    public void Add_imports_an_existing_video_as_a_take()
+    {
+        Skip.If(!Ffmpeg, "ffmpeg is not on PATH (add probes the imported file).");
+
+        var created = RunCli("new", "Import");
+        var projectId = ProjectIdFrom(created.StdOut);
+
+        // A real video file "from somewhere else" — the kind a user would import.
+        var sourceVideo = Path.Combine(_root, "someone-elses-recording.mp4");
+        var synth = new ProcessRunner().Run("ffmpeg",
+        [
+            "-y", "-v", "error",
+            "-f", "lavfi", "-i", "testsrc2=size=800x600:rate=25:duration=5",
+            "-f", "lavfi", "-i", "sine=frequency=300:sample_rate=44100:duration=5",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-shortest",
+            sourceVideo,
+        ], timeout: TimeSpan.FromMinutes(5));
+        Assert.True(synth.Success, synth.StdErr);
+
+        var added = RunCli("add", projectId, "--video", sourceVideo, "--title=Imported take");
+        Assert.Equal(0, added.ExitCode);
+        Assert.Contains("Added take", added.StdOut);
+        Assert.Contains("800x600", added.StdOut);
+
+        var store = new Clapper.Core.Storage.ProjectStore(_root);
+        var project = store.LoadProject(projectId)!;
+        var take = Assert.Single(store.ListTakes(project.Id));
+        Assert.Equal("Imported take", take.Title);
+        Assert.Equal("video.mp4", take.VideoFile);
+        Assert.InRange(take.DurationSeconds, 4.5, 5.5);
+        Assert.Equal(800, take.SourceWidth);
+        Assert.Equal(600, take.SourceHeight);
+        Assert.True(File.Exists(Path.Combine(store.TakeDirectory(project.Id, take.Id), "video.mp4")));
+
+        // The original file is untouched: add copies, it never moves.
+        Assert.True(File.Exists(sourceVideo));
+    }
+
+    [Fact]
+    public void Rough_cut_works_without_a_transcript_using_only_the_event_log()
+    {
+        var created = RunCli("new", "No transcript");
+        var projectId = ProjectIdFrom(created.StdOut);
+
+        var store = new Clapper.Core.Storage.ProjectStore(_root);
+        var project = store.LoadProject(projectId)!;
+        var take = store.CreateTake(project.Id, "Silent screen take");
+        take.DurationSeconds = 60;
+        store.SaveTake(project.Id, take);
+
+        var writer = store.OpenEventLog(project.Id, take.Id);
+        writer.Append(new EventRecord { T = 1.0, Kind = EventKind.Marker, Label = "chapter", Text = "Intro" });
+        writer.Append(new EventRecord { T = 20.0, Kind = EventKind.Command, Command = "./mvnw test", DurationMs = 30000, ExitCode = 0 });
+        writer.Append(new EventRecord { T = 55.0, Kind = EventKind.Marker, Label = "chapter", Text = "Wrap-up" });
+
+        var roughCut = RunCli("rough-cut", projectId);
+        Assert.Equal(0, roughCut.ExitCode);
+        Assert.Contains("proposal(s)", roughCut.StdOut);
+        Assert.Contains("no transcript", roughCut.StdOut); // the hint explains what was possible
+
+        var proposals = store.ListProposals(projectId);
+        Assert.Equal(2, proposals.Count(p => p.Kind == EditKind.Chapter));
+        Assert.Single(proposals, p => p.Kind == EditKind.SpeedUp); // the 30s build is sped up, not cut
+    }
+
+    // ---------------------------------------------------------------- recording
+
+    [SkippableFact]
+    public void Record_captures_a_real_take_with_audio_and_finalizes_it()
+    {
+        Skip.If(!Ffmpeg, "ffmpeg is not on PATH.");
+
+        var created = RunCli("new", "Recording project");
+        var projectId = ProjectIdFrom(created.StdOut);
+
+        // --test-pattern --mic records a synthetic pattern plus a tone: no screen, no room noise,
+        // but the full recorder lifecycle runs: chunks → graceful stop → concat → probe → meta.
+        var recorded = RunCli("record", projectId, "--test-pattern", "--mic", "--duration", "3", "--title=CI take");
+        Assert.Equal(0, recorded.ExitCode);
+        Assert.Contains("Recorded", recorded.StdOut);
+
+        var store = new Clapper.Core.Storage.ProjectStore(_root);
+        var project = store.LoadProject(projectId)!;
+        var take = Assert.Single(store.ListTakes(project.Id));
+
+        Assert.Equal("CI take", take.Title);
+        Assert.Equal("video.mp4", take.VideoFile);
+        Assert.Equal(TakeStatus.Recorded, take.Status);
+        Assert.InRange(take.DurationSeconds, 2.5, 4.0);
+
+        var videoPath = Path.Combine(store.TakeDirectory(project.Id, take.Id), "video.mp4");
+        Assert.True(File.Exists(videoPath));
+
+        var probe = ProbeMedia(videoPath);
+        Assert.True(probe.HasVideo);
+        Assert.True(probe.HasAudio); // the tone stands in for the microphone
+        Assert.InRange(probe.DurationSeconds, 2.5, 4.0);
+
+        // The chunks are gone from the way: only the finalized video remains as the take's file.
+        var chunks = Directory.GetFiles(store.TakeDirectory(project.Id, take.Id), "chunk_*.mp4");
+        Assert.Empty(chunks);
+    }
+
+    [SkippableFact]
+    public void Record_crash_safety_earlier_chunks_survive_a_killed_process()
+    {
+        Skip.If(!Ffmpeg, "ffmpeg is not on PATH.");
+
+        // Record with 1-second chunks; kill ffmpeg mid-recording; the chunks before the kill are
+        // complete files and concat still finalizes them. This is the crash-safety promise.
+        var created = RunCli("new", "Crash project");
+        var projectId = ProjectIdFrom(created.StdOut);
+
+        var store = new Clapper.Core.Storage.ProjectStore(_root);
+        var project = store.LoadProject(projectId)!;
+        var take = store.CreateTake(project.Id, "Crash take");
+        var takeDirectory = store.TakeDirectory(project.Id, take.Id);
+        Directory.CreateDirectory(takeDirectory);
+
+        using var recorder = new Clapper.Core.Recording.ScreenRecorder(new ProcessRunner());
+        Assert.True(recorder.Start(
+            new Clapper.Core.Recording.RecordingSpec
+            {
+                TestPattern = true, // paced to real time by -re inside the builder
+                RecordMic = true,
+                SegmentSeconds = 2,
+                MaxDurationSeconds = 30,
+            },
+            takeDirectory));
+
+        // Wait until three chunks are on disk: chunks 000 and 001 are then closed and complete,
+        // and chunk 002 is being written. Killing at this point is a genuine mid-recording crash.
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        IReadOnlyList<string> chunks;
+        while ((chunks = Clapper.Core.Recording.ScreenRecorder.ListChunks(takeDirectory)).Count < 3
+            && DateTime.UtcNow < deadline)
+        {
+            Thread.Sleep(200);
+        }
+
+        Assert.True(chunks.Count >= 3, $"the recording did not produce chunks in time (found {chunks.Count})");
+
+        // Simulate the crash: hard-kill the process tree without a graceful stop.
+        recorder.KillRecording();
+
+        var videoPath = Path.Combine(takeDirectory, "video.mp4");
+        var finalize = recorder.Finalize(takeDirectory, videoPath);
+        Assert.True(finalize.Success, $"finalize failed: {finalize.StdErr}");
+
+        var probe = ProbeMedia(videoPath);
+        Assert.True(probe.HasVideo);
+        // Two complete chunks (4s) are guaranteed; a third may or may not have closed by the kill.
+        Assert.InRange(probe.DurationSeconds, 3.5, 6.5);
     }
 }
