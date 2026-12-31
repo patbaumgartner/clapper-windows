@@ -28,5 +28,16 @@ ADR-0003), or local whisper.
 - Positive: fully local, high-quality, language-flexible transcription with no cloud dependency.
 - Positive: the JSON parser is unit-tested against whisper's real output shape.
 - Negative: a one-time model download (~150 MB for base) — documented, cached under `~/.clapper/models`.
-- Negative: word timings are segment-spread approximations, not true word-level alignment. Accepted for v1;
-  whisper.cpp's word-level timestamp output can be adopted later behind the same parser.
+- Negative: installing whisper.cpp takes a few manual steps.
+
+## Amended in 0.3.0
+
+A run with the real whisper.cpp on a voice with known pauses showed three problems that made-up data had hidden:
+
+- **Word times come from whisper's tokens now** (`-ojf`). Spreading a segment's time over its words hid every pause inside a sentence.
+- **Word times are corrected against ffmpeg's silence detection** (`SpeechAligner`). Whisper ended the last word before a pause up to half a
+  second early, and the cut would have clipped it. It also puts several words at one instant after a pause; they share the time now.
+- **A false start counts even if whisper puts a period behind it**, as long as the next sentence repeats all of it.
+
+The language is passed on to whisper and detected by default. Before, `--language de` only labeled the result and whisper listened for English.
+Without `--model`, the largest installed model is used.

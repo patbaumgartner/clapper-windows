@@ -30,6 +30,19 @@ zooms (crop to a region), blurs (mask a region), at 4 target resolutions. Option
 - Positive: no video-engine code to maintain or debug; every ffmpeg fix is a user fix.
 - Positive: the whole render plan is inspectable — users (and agents) can see exactly what will happen.
 - Negative: ffmpeg must be installed (documented, checked at startup with a friendly error).
-- Negative: per-frame effects beyond crop/blur (animated zooms, motion graphics) need more filter complexity —
-  acceptable for v1; Wrap's "fluid zooms" are a later refinement (roadmap).
 - Known limitation: cuts snap to transcript word boundaries; ffmpeg's frame-accurate trim handles the rest.
+
+## Amended in 0.3.0
+
+Rendering with the real ffmpeg on every system, and looking at the result, changed a few things:
+
+- **Zooms ease in and out** (`zoompan`) instead of jumping. The formula exists once in C# (`ZoomWindow`) for the preview and once as a filter.
+- **Hidden areas are shrunk to a few pixels and stretched back.** `boxblur` refuses areas smaller than its radius, which made the export
+  fail for a single line of text, and a blur can be sharpened again. Several areas at the same time are all hidden; before, only the first was.
+- **Text and paths are escaped for both of ffmpeg's parsers.** The colon in `C:\Windows\Fonts` broke every title on Windows.
+- **Long filter graphs go into a file.** Windows allows 32,767 characters per command line, reached at about a hundred cuts. The option for it is
+  called differently before and after ffmpeg 7.
+- **Camera, logo and captions** are laid over the joined video. The camera follows the same cuts.
+- **Finished videos are BT.709 and say so**, whatever the source was.
+- **A file gets its name when it is complete.** Canceled and failed exports leave nothing behind.
+- **Cutting everything is an error.** It used to export the whole take.
