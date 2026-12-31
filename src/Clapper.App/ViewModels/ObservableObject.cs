@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Windows.Input;
 
 namespace Clapper.App.ViewModels;
 
@@ -23,6 +24,9 @@ public abstract class ObservableObject : INotifyPropertyChanged
             OnPropertyChanged(name);
         }
 
+        // WPF asks commands again after mouse and keyboard input only. Voice control and screen
+        // readers change values without either, and buttons would stay disabled for them.
+        CommandManager.InvalidateRequerySuggested();
         return true;
     }
 

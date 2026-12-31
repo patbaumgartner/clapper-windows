@@ -190,6 +190,8 @@ public sealed class RecordingViewModel : ObservableObject, IDisposable
             ToggleRetakeMark(service, projectId, takeId);
         }
 
+        StateChanged?.Invoke(this, EventArgs.Empty); // the window comes back at once and shows the progress itself
+
         RecordingOutcome? outcome = null;
         var ingested = 0;
         var done = await _main.RunAsync("Saving your take…", _ =>
@@ -203,7 +205,6 @@ public sealed class RecordingViewModel : ObservableObject, IDisposable
         });
 
         service.Dispose();
-        StateChanged?.Invoke(this, EventArgs.Empty);
         if (!done)
         {
             return;
