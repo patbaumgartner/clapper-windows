@@ -1,5 +1,7 @@
+using System.Text.RegularExpressions;
 using Clapper.Core.Domain;
 using Clapper.Core.Editing;
+using Clapper.Core.Runtime;
 using Clapper.Core.Storage;
 
 namespace Clapper.Core.Export;
@@ -113,9 +115,7 @@ public sealed class ExportService
             if (!result.Success)
             {
                 return new ExportResult(false, null, segments.Count, 0, warnings,
-                    result.TimedOut
-                        ? "ffmpeg took too long and was stopped."
-                        : $"ffmpeg failed (exit {result.ExitCode}): {LastLines(result.StdErr)}");
+                    ExplainFailure(result));
             }
         }
         finally
@@ -290,6 +290,19 @@ public sealed class ExportService
                 File.Delete(chaptersPath);
             }
         }
+    }
+
+    private static string ExplainFailure(ProcessResult result)
+    {
+        if (result.TimedOut)
+        {
+            return "ffmpeg took too long and was stopped.";
+        }
+
+        var missingFilter = Regex.Match(result.StdErr, "No such filter: '(\\w+)'");
+        return missingFilter.Success
+            ? $"This ffmpeg was built without '{missingFilter.Groups[1].Value}', which titles and burned-in captions need. Get a complete one with: {ToolLocator.FfmpegInstallCommand}"
+            : $"ffmpeg failed (exit {result.ExitCode}): {LastLines(result.StdErr)}";
     }
 
     /// <summary>ffmpeg explains itself at the end of its output, after pages of stream information.</summary>

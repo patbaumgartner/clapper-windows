@@ -158,6 +158,13 @@ public sealed class FfmpegExporter
         return result.StdOut.Split('\n')[0].Trim();
     }
 
+    /// <summary>True when this ffmpeg can draw titles and burned-in captions. Some builds leave that out.</summary>
+    public bool CanDrawText()
+    {
+        var filters = _runner.Run(_ffmpeg, ["-hide_banner", "-filters"], timeout: TimeSpan.FromSeconds(30)).StdOut;
+        return filters.Contains(" drawtext ", StringComparison.Ordinal) && filters.Contains(" subtitles ", StringComparison.Ordinal);
+    }
+
     /// <summary>The release number, or null for development builds ("N-118896-g…"), which are always recent.</summary>
     private int? MajorVersion()
     {

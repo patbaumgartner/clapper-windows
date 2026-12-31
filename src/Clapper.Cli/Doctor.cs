@@ -16,6 +16,9 @@ public static class Doctor
         var exporter = new FfmpegExporter(new ProcessRunner(), options.Value("ffmpeg"), options.Value("ffprobe"));
 
         Check("ffmpeg", required: true, exporter.Version);
+        Check("titles and burned-in captions", required: false, () => exporter.CanDrawText()
+            ? "supported by this ffmpeg"
+            : throw new InvalidOperationException($"this ffmpeg cannot draw text; get a complete one with: {ToolLocator.FfmpegInstallCommand}"));
         Check("project folder", required: true, () => WritableFolder(options.Value("root") ?? ProjectStore.DefaultRoot));
         Check("screen recording", required: false, DescribeScreen);
         Check("microphone and camera", required: false, DescribeDevices);
