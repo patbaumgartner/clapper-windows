@@ -6,38 +6,54 @@ namespace Clapper.Core.Logging;
 /// Masks secrets before anything is written to disk. The event log records command lines,
 /// and command lines carry tokens. This masker runs on every string that enters the log,
 /// so a leaked project folder never leaks an API key.
+///
+/// When in doubt it masks: a redacted word in a log line costs nothing, a leaked token does.
+/// The shell hooks in <c>tools/shell</c> mirror these rules; change both together.
 /// </summary>
 public static partial class SecretMasker
 {
     /// <summary>Replacement text for every masked secret.</summary>
     public const string Mask = "[redacted]";
 
-    [GeneratedRegex(@"sk-[A-Za-z0-9_\-]{16,}", RegexOptions.ExplicitCapture)]
-    private static partial Regex OpenAiStyleKey();
+    /// <summary>Names that announce a secret, with any prefix or suffix (GITHUB_TOKEN, SECRET_KEY_BASE).</summary>
+    private const string SecretName =
+        @"[A-Za-z0-9_.\-]*(password|passwd|passphrase|pwd|secret|token|credential|api[_-]?key|access[_-]?key|account[_-]?key|private[_-]?key)s?(_[A-Za-z0-9_]+)?";
 
-    [GeneratedRegex(@"ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gho_[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9]{20,}", RegexOptions.ExplicitCapture)]
-    private static partial Regex GitHubToken();
+    /// <summary>A value: a whole quoted string (spaces included), or everything up to a space or semicolon.</summary>
+    private const string SecretValue = @"(""[^""]*""|'[^']*'|[^\s;]+)";
 
-    [GeneratedRegex(@"glpat-[A-Za-z0-9_\-]{20,}", RegexOptions.ExplicitCapture)]
-    private static partial Regex GitLabToken();
+    /// <summary>Tokens that are recognizable on their own, whatever surrounds them.</summary>
+    [GeneratedRegex(
+        @"sk-[A-Za-z0-9_\-]{16,}" +                                       // OpenAI, Anthropic
+        @"|(sk|rk)_(live|test)_[A-Za-z0-9]{16,}" +                        // Stripe
+        @"|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}" +     // GitHub
+        @"|glpat-[A-Za-z0-9_\-]{20,}" +                                   // GitLab
+        @"|(AKIA|ASIA)[0-9A-Z]{16}" +                                     // AWS
+        @"|AIza[0-9A-Za-z_\-]{35}" +                                      // Google
+        @"|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}" +                    // npm, Hugging Face
+        @"|xox[abeoprs]-[A-Za-z0-9\-]{10,}|xapp-[A-Za-z0-9\-]{10,}" +     // Slack
+        @"|eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*" +  // JWT
+        @"|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)",
+        RegexOptions.ExplicitCapture)]
+    private static partial Regex KnownToken();
 
-    [GeneratedRegex(@"AKIA[0-9A-Z]{16}", RegexOptions.ExplicitCapture)]
-    private static partial Regex AwsAccessKey();
+    [GeneratedRegex(@"\b(?<scheme>Bearer|Basic)\s+[A-Za-z0-9._~+/\-]{8,}=*", RegexOptions.ExplicitCapture | RegexOptions.IgnoreCase)]
+    private static partial Regex AuthorizationHeader();
 
-    [GeneratedRegex(@"xox[baprs]-[A-Za-z0-9\-]{10,}", RegexOptions.ExplicitCapture)]
-    private static partial Regex SlackToken();
-
-    [GeneratedRegex(@"Bearer\s+[A-Za-z0-9._~+/\-]+=*", RegexOptions.ExplicitCapture | RegexOptions.IgnoreCase)]
-    private static partial Regex BearerToken();
-
-    [GeneratedRegex(@"(?<key>\b(password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key)\b\s*[=:]\s*)(?<value>\S+)", RegexOptions.ExplicitCapture | RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<key>" + SecretName + @"[""']?\s*[=:]\s*)(?!Bearer\b|Basic\b|\[redacted\])" + SecretValue, RegexOptions.ExplicitCapture | RegexOptions.IgnoreCase)]
     private static partial Regex KeyValueSecret();
 
-    [GeneratedRegex(@"(?<prefix>[A-Za-z][A-Za-z0-9+.\-]*://[^:/\s@]+:)(?<value>[^@\s]+)(?<suffix>@)", RegexOptions.ExplicitCapture)]
+    [GeneratedRegex(@"(?<key>(^|\s)--?" + SecretName + @"\s+)(?!-)" + SecretValue, RegexOptions.ExplicitCapture | RegexOptions.IgnoreCase)]
+    private static partial Regex FlagSecret();
+
+    [GeneratedRegex(@"(?<key>(^|\s)(-u|--user)[\s=]*[""']?[^:\s""']+:)[^\s""']+", RegexOptions.ExplicitCapture)]
+    private static partial Regex CurlUserPassword();
+
+    [GeneratedRegex(@"(?<prefix>[A-Za-z][A-Za-z0-9+.\-]*://[^:/\s@]*:)[^@\s]+@", RegexOptions.ExplicitCapture)]
     private static partial Regex UrlBasicAuth();
 
-    [GeneratedRegex(@"(?<prefix>\b(?:Password|Pwd)\s*=\s*)(?<value>[^;\s]+)(?<suffix>)", RegexOptions.ExplicitCapture | RegexOptions.IgnoreCase)]
-    private static partial Regex ConnectionStringPassword();
+    [GeneratedRegex(@"(?<key>[?&](sig|signature|X-Amz-Signature|key|code)=)[^&\s""']+", RegexOptions.ExplicitCapture | RegexOptions.IgnoreCase)]
+    private static partial Regex SignedUrlParameter();
 
     /// <summary>Returns <paramref name="input"/> with every recognizable secret replaced by <see cref="Mask"/>.</summary>
     public static string MaskSecrets(string input)
@@ -47,25 +63,24 @@ public static partial class SecretMasker
             return input;
         }
 
-        var result = input;
-        result = OpenAiStyleKey().Replace(result, Mask);
-        result = GitHubToken().Replace(result, Mask);
-        result = GitLabToken().Replace(result, Mask);
-        result = AwsAccessKey().Replace(result, Mask);
-        result = SlackToken().Replace(result, Mask);
-        result = BearerToken().Replace(result, m => m.Value.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? "Bearer " + Mask : Mask);
-        result = KeyValueSecret().Replace(result, m => m.Groups["key"].Value + Mask);
-        result = UrlBasicAuth().Replace(result, m => m.Groups["prefix"].Value + Mask + m.Groups["suffix"].Value);
-        result = ConnectionStringPassword().Replace(result, m => m.Groups["prefix"].Value + Mask);
-        return result;
+        var result = KnownToken().Replace(input, Mask);
+        result = AuthorizationHeader().Replace(result, "${scheme} " + Mask);
+        result = UrlBasicAuth().Replace(result, "${prefix}" + Mask + "@");
+        result = SignedUrlParameter().Replace(result, "${key}" + Mask);
+        result = KeyValueSecret().Replace(result, "${key}" + Mask);
+        result = FlagSecret().Replace(result, "${key}" + Mask);
+        return CurlUserPassword().Replace(result, "${key}" + Mask);
     }
 
     /// <summary>Masks a whole event record's free-text fields in place-safe fashion (returns a new record).</summary>
     public static Domain.EventRecord MaskEvent(Domain.EventRecord record) => record with
     {
-        Command = record.Command is null ? null : MaskSecrets(record.Command),
-        WindowTitle = record.WindowTitle is null ? null : MaskSecrets(record.WindowTitle),
-        Text = record.Text is null ? null : MaskSecrets(record.Text),
-        Label = record.Label is null ? null : MaskSecrets(record.Label),
+        Command = MaskOrNull(record.Command),
+        WindowTitle = MaskOrNull(record.WindowTitle),
+        File = MaskOrNull(record.File),
+        Text = MaskOrNull(record.Text),
+        Label = MaskOrNull(record.Label),
     };
+
+    private static string? MaskOrNull(string? text) => text is null ? null : MaskSecrets(text);
 }
