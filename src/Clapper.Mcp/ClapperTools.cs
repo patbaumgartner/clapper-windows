@@ -8,6 +8,7 @@ using Clapper.Core.Export;
 using Clapper.Core.Runtime;
 using Clapper.Core.Stats;
 using Clapper.Core.Storage;
+using Clapper.Core.Transcription;
 
 namespace Clapper.Mcp;
 
@@ -19,12 +20,12 @@ public static class ClapperTools
 {
     /// <summary>Instructions shown to agents when they connect.</summary>
     public const string Instructions = """
-        Clapper records coding tutorials on Windows and keeps an event log of what happened while you recorded.
+        Clapper records coding tutorials and keeps an event log of what happened while you recorded.
         Workflow: list_projects, then get_transcript and get_event_log to understand a take, then propose edits
         (propose_cut, propose_speed_up, propose_zoom, propose_blur, propose_chapter, propose_title) or run rough_cut
         for an automatic first pass. Every proposal waits for the user to accept it - never apply anything yourself.
         Use log_event to record what happened (a file:line you edited, a command you ran) so the event log stays
-        complete. export_video renders the accepted plan, embeds chapters and can render several profiles at once.
+        complete. Look at the screen with get_frame before proposing a zoom or blur. export_video renders the accepted plan, embeds chapters and can render several profiles at once.
         Secrets in the event log are masked before they reach disk.
         """;
 
@@ -36,144 +37,169 @@ public static class ClapperTools
             new Tool("list_projects", "Lists every Clapper project with its id, name and take count.",
                 ToolArgs.ObjectSchema(), ctx.ListProjects),
             new Tool("get_project", "Project details: takes with durations and status, plus headline stats.",
-                ToolArgs.ObjectSchema(("projectId", ToolArgs.StringProperty("Project id from list_projects.", required: true), true)),
+                ToolArgs.ObjectSchema(("projectId", ToolArgs.StringProperty("Project id from list_projects."), true)),
                 ctx.GetProject),
             new Tool("get_transcript", "Word-timed transcript of a take (or the only take). Words carry start/end seconds.",
                 ToolArgs.ObjectSchema(
-                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
-                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take.", required: false), false)),
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false)),
                 ctx.GetTranscript),
             new Tool("get_event_log", "What happened during the recording: terminal commands with exit codes, focus changes, typing and click counts, markers. Secrets are already masked.",
                 ToolArgs.ObjectSchema(
-                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
-                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take.", required: false), false),
-                    ("kind", ToolArgs.StringProperty("Only this event kind: command, focus, typing, click, marker, note.", required: false), false),
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false),
+                    ("kind", ToolArgs.StringProperty("Only this event kind: command, focus, typing, click, marker, note."), false),
                     ("since", ToolArgs.NumberProperty("Only events at or after this second."), false),
                     ("until", ToolArgs.NumberProperty("Only events before this second."), false)),
                 ctx.GetEventLog),
             new Tool("list_proposals", "Edit proposals for a project, newest first. status: proposed, accepted or rejected.",
                 ToolArgs.ObjectSchema(
-                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
-                    ("status", ToolArgs.StringProperty("Filter by status.", required: false), false)),
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("status", ToolArgs.StringProperty("Filter by status."), false)),
                 ctx.ListProposals),
             new Tool("propose_cut", "Proposes removing a time range from a take. The user must accept it before anything changes.",
                 ToolArgs.ObjectSchema(
-                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
-                    ("takeId", ToolArgs.StringProperty("Take id.", required: true), true),
-                    ("start", ToolArgs.NumberProperty("Start seconds in the take.", required: true), true),
-                    ("end", ToolArgs.NumberProperty("End seconds in the take.", required: true), true),
-                    ("reason", ToolArgs.StringProperty("Why this cut helps; shown to the user.", required: true), true)),
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id."), true),
+                    ("start", ToolArgs.NumberProperty("Start seconds in the take."), true),
+                    ("end", ToolArgs.NumberProperty("End seconds in the take."), true),
+                    ("reason", ToolArgs.StringProperty("Why this cut helps; shown to the user."), true)),
                 ctx.ProposeCut),
             new Tool("propose_speed_up", "Proposes playing a range faster instead of cutting it - the right move for builds and test runs, because viewers still see them finish.",
                 ToolArgs.ObjectSchema(
-                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
-                    ("takeId", ToolArgs.StringProperty("Take id.", required: true), true),
-                    ("start", ToolArgs.NumberProperty("Start seconds.", required: true), true),
-                    ("end", ToolArgs.NumberProperty("End seconds.", required: true), true),
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id."), true),
+                    ("start", ToolArgs.NumberProperty("Start seconds."), true),
+                    ("end", ToolArgs.NumberProperty("End seconds."), true),
                     ("speed", ToolArgs.NumberProperty("Playback speed, e.g. 4 for 4x. Defaults to 4."), false),
-                    ("reason", ToolArgs.StringProperty("Why; shown to the user.", required: true), true)),
+                    ("reason", ToolArgs.StringProperty("Why; shown to the user."), true)),
                 ctx.ProposeSpeedUp),
             new Tool("propose_zoom", "Proposes zooming into a frame region while a range plays - e.g. onto the line of code being typed.",
                 ToolArgs.ObjectSchema(
-                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
-                    ("takeId", ToolArgs.StringProperty("Take id.", required: true), true),
-                    ("start", ToolArgs.NumberProperty("Start seconds.", required: true), true),
-                    ("end", ToolArgs.NumberProperty("End seconds.", required: true), true),
-                    ("x", ToolArgs.NumberProperty("Region left edge, 0..1 of frame width.", required: true), true),
-                    ("y", ToolArgs.NumberProperty("Region top edge, 0..1 of frame height.", required: true), true),
-                    ("width", ToolArgs.NumberProperty("Region width, 0..1.", required: true), true),
-                    ("height", ToolArgs.NumberProperty("Region height, 0..1.", required: true), true),
-                    ("reason", ToolArgs.StringProperty("Why; shown to the user.", required: true), true)),
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id."), true),
+                    ("start", ToolArgs.NumberProperty("Start seconds."), true),
+                    ("end", ToolArgs.NumberProperty("End seconds."), true),
+                    ("x", ToolArgs.NumberProperty("Region left edge, 0..1 of frame width."), true),
+                    ("y", ToolArgs.NumberProperty("Region top edge, 0..1 of frame height."), true),
+                    ("width", ToolArgs.NumberProperty("Region width, 0..1."), true),
+                    ("height", ToolArgs.NumberProperty("Region height, 0..1."), true),
+                    ("reason", ToolArgs.StringProperty("Why; shown to the user."), true)),
                 ctx.ProposeZoom),
             new Tool("propose_blur", "Proposes blurring a frame region - e.g. an API key or password visible on screen.",
                 ToolArgs.ObjectSchema(
-                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
-                    ("takeId", ToolArgs.StringProperty("Take id.", required: true), true),
-                    ("start", ToolArgs.NumberProperty("Start seconds.", required: true), true),
-                    ("end", ToolArgs.NumberProperty("End seconds.", required: true), true),
-                    ("x", ToolArgs.NumberProperty("Region left edge, 0..1.", required: true), true),
-                    ("y", ToolArgs.NumberProperty("Region top edge, 0..1.", required: true), true),
-                    ("width", ToolArgs.NumberProperty("Region width, 0..1.", required: true), true),
-                    ("height", ToolArgs.NumberProperty("Region height, 0..1.", required: true), true),
-                    ("reason", ToolArgs.StringProperty("Why; shown to the user.", required: true), true)),
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id."), true),
+                    ("start", ToolArgs.NumberProperty("Start seconds."), true),
+                    ("end", ToolArgs.NumberProperty("End seconds."), true),
+                    ("x", ToolArgs.NumberProperty("Region left edge, 0..1."), true),
+                    ("y", ToolArgs.NumberProperty("Region top edge, 0..1."), true),
+                    ("width", ToolArgs.NumberProperty("Region width, 0..1."), true),
+                    ("height", ToolArgs.NumberProperty("Region height, 0..1."), true),
+                    ("reason", ToolArgs.StringProperty("Why; shown to the user."), true)),
                 ctx.ProposeBlur),
             new Tool("propose_chapter", "Proposes a chapter marker at a point in time. Chapters are embedded into exported MP4s (mapped to output time) and printed as YouTube description lines by `clapper chapters --youtube`.",
                 ToolArgs.ObjectSchema(
-                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
-                    ("takeId", ToolArgs.StringProperty("Take id.", required: true), true),
-                    ("at", ToolArgs.NumberProperty("Chapter time in seconds.", required: true), true),
-                    ("title", ToolArgs.StringProperty("Chapter title.", required: true), true)),
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id."), true),
+                    ("at", ToolArgs.NumberProperty("Chapter time in seconds."), true),
+                    ("title", ToolArgs.StringProperty("Chapter title."), true)),
                 ctx.ProposeChapter),
             new Tool("propose_title", "Proposes a title overlay (a lower third) with text over a time range — e.g. the section name while it plays. Rendered with the project's brand colors.",
                 ToolArgs.ObjectSchema(
-                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
-                    ("takeId", ToolArgs.StringProperty("Take id.", required: true), true),
-                    ("start", ToolArgs.NumberProperty("Start seconds in the take.", required: true), true),
-                    ("end", ToolArgs.NumberProperty("End seconds in the take.", required: true), true),
-                    ("text", ToolArgs.StringProperty("The title text.", required: true), true),
-                    ("reason", ToolArgs.StringProperty("Why; shown to the user.", required: false), false)),
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id."), true),
+                    ("start", ToolArgs.NumberProperty("Start seconds in the take."), true),
+                    ("end", ToolArgs.NumberProperty("End seconds in the take."), true),
+                    ("text", ToolArgs.StringProperty("The title text."), true),
+                    ("reason", ToolArgs.StringProperty("Why; shown to the user."), false)),
                 ctx.ProposeTitle),
             new Tool("accept_proposal", "Accepts a proposal so it becomes part of the render plan. Use after the user agrees, never on your own.",
                 ToolArgs.ObjectSchema(
-                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
-                    ("proposalId", ToolArgs.StringProperty("Proposal id from list_proposals.", required: true), true)),
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("proposalId", ToolArgs.StringProperty("Proposal id from list_proposals."), true)),
                 ctx.AcceptProposal),
             new Tool("reject_proposal", "Rejects a proposal; it is kept for audit and never rendered.",
                 ToolArgs.ObjectSchema(
-                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
-                    ("proposalId", ToolArgs.StringProperty("Proposal id.", required: true), true)),
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("proposalId", ToolArgs.StringProperty("Proposal id."), true)),
                 ctx.RejectProposal),
             new Tool("rough_cut", "Runs the built-in first pass over a take: removes filler words, pauses, dead air, doubled words and detected restarts, and speeds up build and test runs instead of cutting them. Results are proposals; set autoApprove only when the user explicitly asked for no review.",
                 ToolArgs.ObjectSchema(
-                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
-                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take.", required: false), false),
-                    ("autoApprove", ToolArgs.StringProperty("Set to \"true\" to accept every proposal immediately. Default false.", required: false), false)),
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false),
+                    ("autoApprove", ToolArgs.FlagProperty("Set to true to accept every proposal immediately. Default false."), false)),
                 ctx.RoughCut),
             new Tool("flag_retake", "Marks a point in the take as the start or end of a retake the user flagged while recording. A start/end pair becomes a cut proposal through rough_cut.",
                 ToolArgs.ObjectSchema(
-                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
-                    ("takeId", ToolArgs.StringProperty("Take id.", required: true), true),
-                    ("time", ToolArgs.NumberProperty("Seconds in the take.", required: true), true),
-                    ("phase", ToolArgs.StringProperty("\"start\" or \"end\".", required: true), true)),
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id."), true),
+                    ("time", ToolArgs.NumberProperty("Seconds in the take."), true),
+                    ("phase", ToolArgs.StringProperty("\"start\" or \"end\"."), true)),
                 ctx.FlagRetake),
             new Tool("log_event", "Appends an event to the take's event log (secrets are masked before they reach disk). Use it to record what happened while recording: the file:line you edited (kind=focus), a command you ran (kind=command), typing/click buckets, or a chapter marker (kind=marker, label=chapter, text=the title).",
                 ToolArgs.ObjectSchema(
-                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
-                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take.", required: false), false),
-                    ("kind", ToolArgs.StringProperty("command, focus, typing, click, marker or note.", required: true), true),
-                    ("time", ToolArgs.NumberProperty("Seconds into the take; defaults to now.", required: false), false),
-                    ("command", ToolArgs.StringProperty("For kind=command: the command line.", required: false), false),
-                    ("exitCode", ToolArgs.NumberProperty("For kind=command: the exit code.", required: false), false),
-                    ("durationMs", ToolArgs.NumberProperty("For kind=command: how long it ran, in milliseconds.", required: false), false),
-                    ("app", ToolArgs.StringProperty("For kind=focus: the focused app.", required: false), false),
-                    ("window", ToolArgs.StringProperty("For kind=focus: the window title.", required: false), false),
-                    ("file", ToolArgs.StringProperty("For kind=focus: the file in focus.", required: false), false),
-                    ("line", ToolArgs.NumberProperty("For kind=focus: the line in focus.", required: false), false),
-                    ("charCount", ToolArgs.NumberProperty("For kind=typing: characters typed.", required: false), false),
-                    ("count", ToolArgs.NumberProperty("For kind=click: clicks.", required: false), false),
-                    ("label", ToolArgs.StringProperty("Marker label, e.g. \"chapter\" or \"retake\".", required: false), false),
-                    ("text", ToolArgs.StringProperty("Free text: the chapter title, or the note.", required: false), false)),
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false),
+                    ("kind", ToolArgs.StringProperty("command, focus, typing, click, marker or note."), true),
+                    ("time", ToolArgs.NumberProperty("Seconds into the take; defaults to now."), false),
+                    ("command", ToolArgs.StringProperty("For kind=command: the command line."), false),
+                    ("exitCode", ToolArgs.NumberProperty("For kind=command: the exit code."), false),
+                    ("durationMs", ToolArgs.NumberProperty("For kind=command: how long it ran, in milliseconds."), false),
+                    ("app", ToolArgs.StringProperty("For kind=focus: the focused app."), false),
+                    ("window", ToolArgs.StringProperty("For kind=focus: the window title."), false),
+                    ("file", ToolArgs.StringProperty("For kind=focus: the file in focus."), false),
+                    ("line", ToolArgs.NumberProperty("For kind=focus: the line in focus."), false),
+                    ("charCount", ToolArgs.NumberProperty("For kind=typing: characters typed."), false),
+                    ("count", ToolArgs.NumberProperty("For kind=click: clicks."), false),
+                    ("label", ToolArgs.StringProperty("Marker label, e.g. \"chapter\" or \"retake\"."), false),
+                    ("text", ToolArgs.StringProperty("Free text: the chapter title, or the note."), false)),
                 ctx.LogEvent),
             new Tool("get_stats", "Recorded time, proposal counts and estimated saved time for a project.",
-                ToolArgs.ObjectSchema(("projectId", ToolArgs.StringProperty("Project id.", required: true), true)),
+                ToolArgs.ObjectSchema(("projectId", ToolArgs.StringProperty("Project id."), true)),
                 ctx.GetStats),
-            new Tool("list_export_profiles", "Export targets: youtube, shorts, linkedin, x with their resolutions.",
+            new Tool("list_export_profiles", "Export targets: youtube, shorts, linkedin, x and gif with their resolutions.",
                 ToolArgs.ObjectSchema(), Context.ListExportProfiles),
             new Tool("export_video", "Renders the accepted edit plan of a take into a final video with ffmpeg: trims, speed-ups, zooms, blurs, title overlays and embedded chapters. Requires the take to have a recorded video file and ffmpeg on PATH.",
                 ToolArgs.ObjectSchema(
-                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
-                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take.", required: false), false),
-                    ("profile", ToolArgs.StringProperty("youtube, shorts, linkedin or x. Defaults to youtube.", required: false), false),
-                    ("profiles", ToolArgs.StringProperty("Comma-separated profiles to render at once (remixes), e.g. \"youtube,shorts\". Overrides profile.", required: false), false),
-                    ("outputPath", ToolArgs.StringProperty("Where to write the file; defaults into the project's exports folder. Only used for a single profile.", required: false), false)),
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false),
+                    ("profile", ToolArgs.StringProperty("youtube, shorts, linkedin, x or gif. Defaults to youtube."), false),
+                    ("profiles", ToolArgs.StringProperty("Comma-separated profiles to render at once (remixes), e.g. \"youtube,shorts\". Overrides profile."), false),
+                    ("captions", ToolArgs.StringProperty("off, srt, vtt (a file next to the video) or burn (rendered into the picture). Needs a transcript. Default off."), false),
+                    ("camera", ToolArgs.StringProperty("Corner of the camera bubble: bottomRight, bottomLeft, topRight, topLeft or off. Default bottomRight."), false),
+                    ("background", ToolArgs.StringProperty("solid or blur: what fills the frame around a video of another shape. Default solid."), false),
+                    ("cleanVoice", ToolArgs.FlagProperty("Reduce noise and level the voice."), false),
+                    ("outputPath", ToolArgs.StringProperty("Where to write the file; defaults into the project's exports folder. Only used for a single profile."), false)),
                 ctx.ExportVideo),
-            new Tool("get_frame", "Extracts one frame at a time into a PNG so you can look at what is on screen before proposing a zoom or blur.",
+            new Tool("get_frame", "Returns one frame as an image, and saves it as PNG, so you can look at what is on screen before proposing a zoom or blur.",
                 ToolArgs.ObjectSchema(
-                    ("projectId", ToolArgs.StringProperty("Project id.", required: true), true),
-                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take.", required: false), false),
-                    ("time", ToolArgs.NumberProperty("Seconds into the take.", required: true), true),
-                    ("outputPath", ToolArgs.StringProperty("PNG path; defaults next to the take's video file.", required: false), false)),
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false),
+                    ("time", ToolArgs.NumberProperty("Seconds into the take."), true),
+                    ("outputPath", ToolArgs.StringProperty("PNG path; defaults next to the take's video file."), false)),
                 ctx.GetFrame),
+            new Tool("get_captions", "Captions (SubRip) of a take in the time of the finished video: cut words are gone, times follow the accepted edits.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false)),
+                ctx.GetCaptions),
+            new Tool("transcribe", "Transcribes a take on this machine with whisper.cpp, so transcript, captions and filler-word cuts become available. Can take minutes; needs whisper-cli and a model.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false),
+                    ("language", ToolArgs.StringProperty("Spoken language such as en or de. Detected when omitted."), false)),
+                ctx.Transcribe),
+            new Tool("create_project", "Creates an empty project.",
+                ToolArgs.ObjectSchema(("name", ToolArgs.StringProperty("Project name."), true)),
+                ctx.CreateProject),
+            new Tool("import_video", "Copies an existing video file into a project as a new take. The original stays where it is.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("videoPath", ToolArgs.StringProperty("Absolute path of the video."), true),
+                    ("title", ToolArgs.StringProperty("Take title; defaults to the file name."), false),
+                    ("cameraPath", ToolArgs.StringProperty("Absolute path of a matching camera recording."), false)),
+                ctx.ImportVideo),
         ];
     }
 
@@ -374,9 +400,12 @@ public static class ClapperTools
                 ToolArgs.GetDouble(args, "height"));
             var reason = ToolArgs.GetString(args, "reason");
 
-            var proposal = SaveProposal(project, take, kind, start, end, reason);
-            proposal.Region = region.Clamped();
-            Store.SaveProposal(project.Id, proposal);
+            if (region.Clamped() != region || region.Width <= 0 || region.Height <= 0)
+            {
+                throw new ToolParameterException("The region must lie inside the frame: x, y, width and height are fractions from 0 to 1, with x + width and y + height at most 1.");
+            }
+
+            var proposal = SaveProposal(project, take, kind, start, end, reason, p => p.Region = region);
             return ToolOutcome.Ok($"Proposed {kind.ToString().ToLowerInvariant()} {proposal.Start:0.0}-{proposal.End:0.0}s: {reason}. Awaiting the user.");
         }
 
@@ -386,9 +415,7 @@ public static class ClapperTools
             var at = ToolArgs.GetDouble(args, "at");
             var title = ToolArgs.GetString(args, "title");
 
-            var proposal = SaveProposal(project, take, EditKind.Chapter, at, at, $"chapter: {title}");
-            proposal.Text = title;
-            Store.SaveProposal(project.Id, proposal);
+            SaveProposal(project, take, EditKind.Chapter, at, at, $"chapter: {title}", p => p.Text = title);
             return ToolOutcome.Ok($"Proposed chapter \"{title}\" at {at:0.0}s. Awaiting the user.");
         }
 
@@ -410,9 +437,7 @@ public static class ClapperTools
                 throw new ToolParameterException("End must be after start.");
             }
 
-            var proposal = SaveProposal(project, take, EditKind.Title, start, end, reason);
-            proposal.Text = text;
-            Store.SaveProposal(project.Id, proposal);
+            SaveProposal(project, take, EditKind.Title, start, end, reason, p => p.Text = text);
             return ToolOutcome.Ok($"Proposed title \"{text}\" over {start:0.0}-{end:0.0}s: {reason}. Awaiting the user.");
         }
 
@@ -451,16 +476,10 @@ public static class ClapperTools
         {
             var (project, take) = ResolveTake(args);
 
-            // A transcript is optional: without one, proposals come from the event log only
-            // (chapter markers, flagged retakes, build speed-ups).
-            var transcript = Store.LoadTranscript(project.Id, take.Id) ?? new Transcript();
+            var proposals = RoughCutEngine.Run(Store, project.Id, take);
             var hasTranscript = Store.LoadTranscript(project.Id, take.Id) is not null;
-            var events = Store.LoadEvents(project.Id, take.Id);
 
-            var proposals = RoughCutEngine.Propose(take.Id, transcript, events, take.DurationSeconds);
-            Store.ReplaceProposals(project.Id, take.Id, proposals);
-
-            var autoApprove = string.Equals(ToolArgs.GetStringOrNull(args, "autoApprove"), "true", StringComparison.OrdinalIgnoreCase);
+            var autoApprove = ToolArgs.GetFlag(args, "autoApprove");
             var accepted = 0;
             if (autoApprove)
             {
@@ -471,9 +490,7 @@ public static class ClapperTools
                 }
             }
 
-            var savedSeconds = proposals
-                .Where(p => p.Kind == EditKind.Cut)
-                .Sum(p => p.End - p.Start);
+            var savedSeconds = ProjectStats.SavedSeconds(proposals);
 
             var lines = new List<string>
             {
@@ -536,6 +553,7 @@ public static class ClapperTools
             var record = new EventRecord
             {
                 T = Math.Round(time, 3),
+                At = ToolArgs.GetDoubleOrNull(args, "time") is null ? DateTimeOffset.UtcNow : null,
                 Kind = kind,
                 Command = ToolArgs.GetStringOrNull(args, "command"),
                 ExitCode = ToolArgs.GetDoubleOrNull(args, "exitCode") is { } exit ? (int)exit : null,
@@ -595,6 +613,13 @@ public static class ClapperTools
                     .ToList()
                 : [ExportProfile.FromId(ToolArgs.GetStringOrNull(args, "profile") ?? "youtube")];
 
+            var exportOptions = new ExportOptions
+            {
+                Camera = ToolArgs.GetChoice(args, "camera", CameraPosition.BottomRight),
+                Captions = ToolArgs.GetChoice(args, "captions", CaptionMode.Off),
+                Background = ToolArgs.GetChoice(args, "background", FrameBackground.Solid),
+                CleanVoice = ToolArgs.GetFlag(args, "cleanVoice"),
+            };
             var service = new ExportService(Exporter);
             var lines = new List<string>();
             var failed = false;
@@ -606,7 +631,7 @@ public static class ClapperTools
                 ExportResult result;
                 try
                 {
-                    result = service.Export(Store, project.Id, take.Id, profile, outputPath);
+                    result = service.Export(Store, project.Id, take.Id, profile, outputPath, exportOptions);
                 }
                 catch (InvalidOperationException ex)
                 {
@@ -635,22 +660,52 @@ public static class ClapperTools
         public ToolOutcome GetFrame(JsonNode? args)
         {
             var (project, take) = ResolveTake(args);
-            if (string.IsNullOrEmpty(take.VideoFile))
-            {
-                throw new ToolParameterException($"Take '{take.Id}' has no recorded video file yet.");
-            }
-
-            var videoPath = Path.IsPathRooted(take.VideoFile)
-                ? take.VideoFile
-                : Path.Combine(Store.TakeDirectory(project.Id, take.Id), take.VideoFile);
+            var videoPath = ExportService.ResolveVideoPath(Store, project, take);
             var time = ToolArgs.GetDouble(args, "time");
             var outputPath = ToolArgs.GetStringOrNull(args, "outputPath")
-                ?? Path.Combine(Path.GetDirectoryName(videoPath)!, $"frame-{time:0.0}s.png".Replace(',', '.'));
+                ?? Path.Combine(Path.GetDirectoryName(videoPath)!, string.Create(CultureInfo.InvariantCulture, $"frame-{time:0.0}s.png"));
 
             var result = Exporter.ExtractFrame(videoPath, time, outputPath);
-            return result.Success
-                ? ToolOutcome.Ok($"Frame at {time:0.0}s saved to {outputPath}.")
-                : ToolOutcome.Fail($"ffmpeg failed (exit {result.ExitCode}): {Trim(result.StdErr)}");
+            if (!result.Success)
+            {
+                return ToolOutcome.Fail($"ffmpeg failed (exit {result.ExitCode}): {Trim(result.StdErr)}");
+            }
+
+            return File.Exists(outputPath)
+                ? new ToolOutcome(string.Create(CultureInfo.InvariantCulture, $"Frame at {time:0.0}s saved to {outputPath}."), ImagePath: outputPath)
+                : ToolOutcome.Fail(string.Create(CultureInfo.InvariantCulture, $"There is no frame at {time:0.0}s; the take is {take.DurationSeconds:0.0}s long."));
+        }
+
+        public ToolOutcome GetCaptions(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+            var cues = ExportService.PreviewCaptions(Store, project.Id, take.Id);
+            return cues.Count == 0
+                ? ToolOutcome.Fail($"Take '{take.Id}' has no transcript yet. Run transcribe first.")
+                : ToolOutcome.Ok(CaptionBuilder.ToSrt(cues));
+        }
+
+        public ToolOutcome Transcribe(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+            var transcript = new TranscriptionService(new ProcessRunner(), Exporter.FfmpegPath).Transcribe(
+                Store, project.Id, take.Id, new TranscriptionOptions { Language = ToolArgs.GetStringOrNull(args, "language") ?? "auto" });
+            return ToolOutcome.Ok($"Transcribed {transcript.Words.Count} words (language: {transcript.Language}). Read them with get_transcript, or run rough_cut.");
+        }
+
+        public ToolOutcome CreateProject(JsonNode? args)
+        {
+            var project = Store.CreateProject(ToolArgs.GetString(args, "name"));
+            return ToolOutcome.Ok($"Created project {project.Id}.");
+        }
+
+        public ToolOutcome ImportVideo(JsonNode? args)
+        {
+            var project = RequireProject(ToolArgs.GetString(args, "projectId"));
+            var take = TakeImporter.Import(Store, Exporter, project.Id,
+                ToolArgs.GetString(args, "videoPath"), ToolArgs.GetStringOrNull(args, "title"), ToolArgs.GetStringOrNull(args, "cameraPath"));
+            return ToolOutcome.Ok(string.Create(CultureInfo.InvariantCulture,
+                $"Imported as {take.Id}: {take.DurationSeconds:0.0}s at {take.SourceWidth}x{take.SourceHeight}."));
         }
 
         // ------------------------------------------------------------- helpers
@@ -680,8 +735,14 @@ public static class ClapperTools
             };
         }
 
-        private EditProposal SaveProposal(Project project, TakeMeta take, EditKind kind, double start, double end, string reason)
+        private EditProposal SaveProposal(Project project, TakeMeta take, EditKind kind, double start, double end, string reason, Action<EditProposal>? complete = null)
         {
+            if (start < 0 || (take.DurationSeconds > 0 && start > take.DurationSeconds))
+            {
+                throw new ToolParameterException(string.Create(CultureInfo.InvariantCulture,
+                    $"{start:0.0}s is outside the take, which is {take.DurationSeconds:0.0}s long."));
+            }
+
             // Chapters are points in time (start == end is correct); everything else is a range.
             if (kind != EditKind.Chapter && end <= start)
             {
@@ -700,6 +761,7 @@ public static class ClapperTools
                 Status = EditStatus.Proposed,
             };
 
+            complete?.Invoke(proposal);
             Store.SaveProposal(project.Id, proposal);
             return proposal;
         }
