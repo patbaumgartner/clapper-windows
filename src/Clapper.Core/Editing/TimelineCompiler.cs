@@ -3,6 +3,43 @@ using Clapper.Core.Domain;
 namespace Clapper.Core.Editing;
 
 /// <summary>
+/// A zoom and the full time range it was approved for. A cut or speed-up can split the zoom over
+/// several segments; each keeps the whole range, so the camera move eases once instead of per piece.
+/// </summary>
+/// <param name="Region">Normalized frame region that ends up filling the frame.</param>
+/// <param name="Start">Start of the zoom in the source take, seconds.</param>
+/// <param name="End">End of the zoom in the source take, seconds.</param>
+public sealed record ZoomWindow(EditRegion Region, double Start, double End)
+{
+    /// <summary>How long a zoom takes to move in or out, in seconds of the finished video.</summary>
+    private const double EaseSeconds = 0.6;
+
+    /// <summary>ffmpeg's zoompan refuses more than 10x.</summary>
+    private const double MaxStrength = 10;
+
+    /// <summary>
+    /// Magnification once the zoom has arrived. The region always stays fully visible, so its larger
+    /// side decides.
+    /// </summary>
+    public double Strength =>
+        Math.Clamp(1 / Math.Max(Math.Max(Region.Width, Region.Height), 1 / MaxStrength), 1, MaxStrength);
+
+    public double CenterX => Region.X + Region.Width / 2;
+
+    public double CenterY => Region.Y + Region.Height / 2;
+
+    /// <summary>Length of the move in seconds of the take, for a segment playing at <paramref name="speed"/>.</summary>
+    public double Ease(double speed) => Math.Max(0.05, Math.Min(EaseSeconds * speed, (End - Start) / 3));
+
+    /// <summary>How far the camera move has come at a moment of the take: 0 is the full frame, 1 the region.</summary>
+    public double ProgressAt(double time, double speed)
+    {
+        var linear = Math.Clamp(Math.Min(time - Start, End - time) / Ease(speed), 0, 1);
+        return linear * linear * (3 - 2 * linear);
+    }
+}
+
+/// <summary>
 /// One piece of the final video: a slice of a take played at a speed, optionally zoomed or blurred.
 /// The timeline compiler turns accepted edits into an ordered list of these; the exporter renders them.
 /// </summary>
@@ -10,15 +47,15 @@ namespace Clapper.Core.Editing;
 /// <param name="SourceStart">Start in the source take, seconds.</param>
 /// <param name="SourceEnd">End in the source take, seconds.</param>
 /// <param name="Speed">Playback speed; 1 is normal, 4 means four times faster.</param>
-/// <param name="Zoom">Normalized frame region to zoom into, if any.</param>
-/// <param name="Blur">Normalized frame region to blur, if any.</param>
+/// <param name="Zoom">The zoom playing during this slice, if any.</param>
+/// <param name="Blurs">Every frame region blurred during this slice; null when there is none.</param>
 public readonly record struct RenderSegment(
     string TakeId,
     double SourceStart,
     double SourceEnd,
     double Speed,
-    EditRegion? Zoom,
-    EditRegion? Blur)
+    ZoomWindow? Zoom = null,
+    IReadOnlyList<EditRegion>? Blurs = null)
 {
     public double SourceDuration => SourceEnd - SourceStart;
 
@@ -32,6 +69,12 @@ public readonly record struct RenderSegment(
 /// </summary>
 public static class TimelineCompiler
 {
+    /// <summary>Slowest playback speed an edit can ask for.</summary>
+    public const double MinSpeed = 0.25;
+
+    /// <summary>Fastest playback speed an edit can ask for.</summary>
+    public const double MaxSpeed = 100;
+
     private const double Epsilon = 0.001;
 
     /// <summary>
@@ -76,12 +119,21 @@ public static class TimelineCompiler
             }
 
             var speedUps = edits.Where(e => e.Kind == EditKind.SpeedUp && Contains(e, middle) && e.Speed is > 0).ToList();
-            var speed = speedUps.Count == 0 ? 1.0 : speedUps.Max(e => e.Speed!.Value);
+            var speed = speedUps.Count == 0 ? 1.0 : Math.Clamp(speedUps.Max(e => e.Speed!.Value), MinSpeed, MaxSpeed);
 
-            var zoom = edits.FirstOrDefault(e => e.Kind == EditKind.Zoom && Contains(e, middle))?.Region;
-            var blur = edits.FirstOrDefault(e => e.Kind == EditKind.Blur && Contains(e, middle))?.Region;
+            var zoom = edits.FirstOrDefault(e => e.Kind == EditKind.Zoom && e.Region is not null && Contains(e, middle));
+            var blurs = edits
+                .Where(e => e.Kind == EditKind.Blur && e.Region is not null && Contains(e, middle))
+                .Select(e => e.Region!.Value.Clamped())
+                .ToList();
 
-            segments.Add(new RenderSegment(takeId, Round(start), Round(end), speed, zoom?.Clamped(), blur?.Clamped()));
+            segments.Add(new RenderSegment(
+                takeId,
+                Round(start),
+                Round(end),
+                speed,
+                zoom is null ? null : new ZoomWindow(zoom.Region!.Value.Clamped(), Round(zoom.Start), Round(zoom.End)),
+                blurs.Count == 0 ? null : blurs));
         }
 
         return MergeAdjacent(segments);
@@ -124,12 +176,18 @@ public static class TimelineCompiler
     /// <summary>
     /// Maps source-time chapters onto output time, keeps them ordered, merges chapters that collapse
     /// onto the same output moment (the later one wins — its content survives), and guarantees the
-    /// first chapter starts at 0 so players and YouTube show a chapter list at all.
+    /// first chapter starts at 0 so players and YouTube show a chapter list at all. No chapters in,
+    /// no chapters out: an untouched video does not get a lone "Start" entry.
     /// </summary>
     public static IReadOnlyList<(double At, string Title)> MapChaptersToOutput(
         IReadOnlyList<RenderSegment> segments,
         IReadOnlyList<(double At, string Title)> chapters)
     {
+        if (chapters.Count == 0)
+        {
+            return [];
+        }
+
         var mapped = new List<(double At, string Title)>();
         foreach (var (at, title) in chapters)
         {
@@ -145,7 +203,7 @@ public static class TimelineCompiler
             mapped.Add((outputAt, title));
         }
 
-        if (mapped.Count == 0 || mapped[0].At > 0.05)
+        if (mapped[0].At > 0.05)
         {
             mapped.Insert(0, (0, "Start"));
         }
@@ -166,7 +224,7 @@ public static class TimelineCompiler
                 if (Math.Abs(last.SourceEnd - segment.SourceStart) <= Epsilon
                     && Math.Abs(last.Speed - segment.Speed) < 0.0001
                     && last.Zoom == segment.Zoom
-                    && last.Blur == segment.Blur)
+                    && (last.Blurs ?? []).SequenceEqual(segment.Blurs ?? []))
                 {
                     merged[^1] = last with { SourceEnd = segment.SourceEnd };
                     continue;
