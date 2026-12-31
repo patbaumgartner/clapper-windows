@@ -196,7 +196,7 @@ public class CliEndToEndTests : IDisposable
             Assert.Contains("[redacted]", record.Command!);
             var raw = File.ReadAllText(store.EventsPath(project.Id, take.Id));
             Assert.DoesNotContain("\"Kind\":", raw); // PascalCase property names would mean a broken round-trip
-            Assert.Contains("\"kind\":\"Command\"", raw); // the canonical camelCase JSONL shape
+            Assert.Contains("\"kind\":\"command\"", raw); // the canonical camelCase JSONL shape
             Assert.DoesNotContain(secret, raw);
         }
         finally
@@ -664,7 +664,7 @@ public class CliEndToEndTests : IDisposable
         Directory.CreateDirectory(takeDirectory);
 
         using var recorder = new Clapper.Core.Recording.ScreenRecorder(new ProcessRunner());
-        Assert.True(recorder.Start(
+        recorder.Start(
             new Clapper.Core.Recording.RecordingSpec
             {
                 TestPattern = true, // paced to real time by -re inside the builder
@@ -672,7 +672,7 @@ public class CliEndToEndTests : IDisposable
                 SegmentSeconds = 2,
                 MaxDurationSeconds = 30,
             },
-            takeDirectory));
+            takeDirectory);
 
         // Wait until three chunks are on disk: chunks 000 and 001 are then closed and complete,
         // and chunk 002 is being written. Killing at this point is a genuine mid-recording crash.
@@ -689,13 +689,67 @@ public class CliEndToEndTests : IDisposable
         // Simulate the crash: hard-kill the process tree without a graceful stop.
         recorder.KillRecording();
 
-        var videoPath = Path.Combine(takeDirectory, "video.mp4");
-        var finalize = recorder.Finalize(takeDirectory, videoPath);
-        Assert.True(finalize.Success, $"finalize failed: {finalize.StdErr}");
+        var recovered = RunCli("recover", projectId);
+        Assert.Equal(0, recovered.ExitCode);
+        Assert.Contains("Crash take", recovered.StdOut);
+        Assert.Contains("Nothing to recover", RunCli("recover", projectId).StdOut);
+        Assert.Equal("video.mp4", store.LoadTake(project.Id, take.Id)!.VideoFile);
 
-        var probe = ProbeMedia(videoPath);
+        var probe = ProbeMedia(Path.Combine(takeDirectory, "video.mp4"));
         Assert.True(probe.HasVideo);
         // Two complete chunks (4s) are guaranteed; a third may or may not have closed by the kill.
         Assert.InRange(probe.DurationSeconds, 3.5, 6.5);
+    }
+
+    [Fact]
+    public void Accept_all_and_several_ids_at_once()
+    {
+        var store = new Clapper.Core.Storage.ProjectStore(_root);
+        var project = store.CreateProject("Bulk");
+        var take = store.CreateTake(project.Id, "Take");
+        for (var i = 1; i <= 4; i++)
+        {
+            store.SaveProposal(project.Id, new Clapper.Core.Domain.EditProposal { Id = $"e{i}", TakeId = take.Id, Start = i, End = i + 0.5 });
+        }
+
+        Assert.Equal(1, RunCli("accept", project.Id, "e1", "typo").ExitCode);
+        Assert.Empty(store.LoadPlan(project.Id)); // all or nothing
+
+        Assert.Equal(0, RunCli("reject", project.Id, "e1", "e2").ExitCode);
+        Assert.Equal(0, RunCli("accept", "--all", project.Id).ExitCode);
+        Assert.Equal(["e3", "e4"], store.LoadPlan(project.Id).Select(p => p.Id));
+        Assert.Equal(Clapper.Core.Domain.TakeStatus.Edited, store.LoadTake(project.Id, take.Id)!.Status);
+    }
+
+    [Fact]
+    public void Delete_needs_a_yes()
+    {
+        var projectId = ProjectIdFrom(RunCli("new", "Precious").StdOut);
+
+        Assert.Equal(1, RunCli("delete", projectId).ExitCode);
+        Assert.Contains(projectId, RunCli("list").StdOut);
+        Assert.Equal(0, RunCli("delete", projectId, "--yes").ExitCode);
+        Assert.DoesNotContain(projectId, RunCli("list").StdOut);
+    }
+
+    [Fact]
+    public void Wrong_option_values_are_explained()
+    {
+        var projectId = ProjectIdFrom(RunCli("new", "Options").StdOut);
+
+        Assert.Contains("--duration needs a number", RunCli("record", projectId, "--test-pattern", "--duration", "soon").StdErr);
+        Assert.Contains("Usage: clapper", RunCli("record", projectId, "--help").StdOut);
+    }
+
+    [Fact]
+    public void A_recording_that_cannot_start_leaves_no_empty_take()
+    {
+        var projectId = ProjectIdFrom(RunCli("new", "No ffmpeg").StdOut);
+
+        var result = RunCli("record", projectId, "--test-pattern", "--ffmpeg", "no-such-ffmpeg");
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("no-such-ffmpeg", result.StdErr);
+        Assert.Empty(new Clapper.Core.Storage.ProjectStore(_root).ListTakes(projectId));
     }
 }
