@@ -6,14 +6,14 @@ namespace Clapper.Core.Transcription;
 
 /// <summary>
 /// Parses the JSON output of whisper.cpp (and compatible engines) into a Clapper <see cref="Transcript"/>.
-/// Whisper reports segment-level timings; word timings are derived by spreading each segment's time
-/// across its words proportionally to word length. That approximation is good enough for pause and
-/// filler detection, and it keeps Clapper's transcription fully local: no cloud, no upload.
+/// With <c>-ojf</c> whisper times every token and words are assembled from those. Older output only times
+/// whole segments; then the segment's time is spread across its words by length, which is a fair
+/// guess but hides the pauses inside a sentence.
 /// </summary>
 public static class WhisperTranscriptParser
 {
     /// <summary>Parses whisper.cpp JSON. Throws <see cref="InvalidDataException"/> on unexpected shapes.</summary>
-    public static Transcript Parse(string json, string language = "en-US")
+    public static Transcript Parse(string json, string language = "auto")
     {
         using var document = JsonDocument.Parse(json);
         if (!document.RootElement.TryGetProperty("transcription", out var transcription)
@@ -22,7 +22,7 @@ public static class WhisperTranscriptParser
             throw new InvalidDataException("Whisper output has no 'transcription' or 'segments' array.");
         }
 
-        var transcript = new Transcript { Language = language };
+        var transcript = new Transcript { Language = DetectedLanguage(document.RootElement) ?? language };
 
         foreach (var segment in transcription.EnumerateArray())
         {
@@ -35,10 +35,60 @@ public static class WhisperTranscriptParser
 
             var (start, end) = SegmentTimes(segment);
             transcript.Segments.Add(new TranscriptSegment { Start = start, End = end, Text = text });
-            AddWordsWithSpreadTiming(transcript.Words, text, start, end);
+            if (!TryAddTimedWords(transcript.Words, segment))
+            {
+                AddWordsWithSpreadTiming(transcript.Words, text, start, end);
+            }
         }
 
         return transcript;
+    }
+
+    private static string? DetectedLanguage(JsonElement root) =>
+        root.TryGetProperty("result", out var result) && result.TryGetProperty("language", out var language)
+            ? language.GetString()
+            : null;
+
+    /// <summary>
+    /// Joins whisper's tokens into words: a token that starts with a space starts a word, the rest
+    /// ("ing", ",") continue it. Returns false when there are no usable token times.
+    /// </summary>
+    private static bool TryAddTimedWords(List<TranscriptWord> words, JsonElement segment)
+    {
+        if (!segment.TryGetProperty("tokens", out var tokens) || tokens.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        var timed = new List<TranscriptWord>();
+        foreach (var token in tokens.EnumerateArray())
+        {
+            var text = token.TryGetProperty("text", out var textElement) ? textElement.GetString() ?? string.Empty : string.Empty;
+            if (text.Length == 0 || text.StartsWith("[_", StringComparison.Ordinal) || !token.TryGetProperty("offsets", out _))
+            {
+                continue; // "[_BEG_]" and friends are markers, not speech
+            }
+
+            if (text.Contains('\uFFFD'))
+            {
+                return false; // a character was split over two tokens; the segment text has it whole
+            }
+
+            var (start, end) = SegmentTimes(token);
+            if (timed.Count == 0 || text.StartsWith(' '))
+            {
+                timed.Add(new TranscriptWord { Start = start, End = end, Text = text.Trim() });
+            }
+            else
+            {
+                var word = timed[^1];
+                timed[^1] = new TranscriptWord { Start = word.Start, End = Math.Max(word.End, end), Text = word.Text + text.TrimEnd() };
+            }
+        }
+
+        timed.RemoveAll(w => w.Text.Length == 0);
+        words.AddRange(timed);
+        return timed.Count > 0;
     }
 
     private static (double Start, double End) SegmentTimes(JsonElement segment)
