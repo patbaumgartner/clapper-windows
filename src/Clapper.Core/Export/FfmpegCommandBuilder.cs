@@ -4,10 +4,43 @@ using Clapper.Core.Editing;
 
 namespace Clapper.Core.Export;
 
+/// <summary>Everything one render needs. Paths are inputs only; building the command touches no file.</summary>
+public sealed record RenderRequest
+{
+    /// <summary>Path to the recorded take.</summary>
+    public required string InputPath { get; init; }
+
+    /// <summary>Render plan from <see cref="TimelineCompiler.Compile"/>.</summary>
+    public required IReadOnlyList<RenderSegment> Segments { get; init; }
+
+    public required ExportProfile Profile { get; init; }
+
+    public required string OutputPath { get; init; }
+
+    public required int SourceWidth { get; init; }
+
+    public required int SourceHeight { get; init; }
+
+    public bool HasAudio { get; init; }
+
+    /// <summary>Accepted title overlays (lower thirds).</summary>
+    public IReadOnlyList<EditProposal> Titles { get; init; } = [];
+
+    public BrandKit? BrandKit { get; init; }
+
+    /// <summary>Camera recording to show as a bubble, or null.</summary>
+    public string? CameraPath { get; init; }
+
+    /// <summary>SubRip file in output time to render into the picture, or null.</summary>
+    public string? BurnCaptionsPath { get; init; }
+
+    public ExportOptions Options { get; init; } = ExportOptions.Default;
+}
+
 /// <summary>
 /// Builds the ffmpeg command line that renders accepted edits into a final video.
-/// Every render segment becomes a trim/setpts slice, zooms become crops, blurs become
-/// a cropped boxblur overlaid back on the frame, and slices are concatenated.
+/// Every render segment becomes a trimmed, retimed, blurred, zoomed and fitted slice; the slices
+/// are concatenated, then camera, logo and captions go on top.
 /// Keeping this as a pure function of its inputs makes the whole pipeline testable.
 /// </summary>
 public static class FfmpegCommandBuilder
@@ -22,141 +55,291 @@ public static class FfmpegCommandBuilder
         mediaPath,
     ];
 
-    /// <summary>
-    /// Builds the full ffmpeg argument list for exporting.
-    /// </summary>
-    /// <param name="inputPath">Path to the recorded take (single input for v1).</param>
-    /// <param name="segments">Render plan from <see cref="TimelineCompiler.Compile"/>.</param>
-    /// <param name="profile">Target resolution.</param>
-    /// <param name="outputPath">Where to write the final file.</param>
-    /// <param name="sourceWidth">Width of the source video in pixels.</param>
-    /// <param name="sourceHeight">Height of the source video in pixels.</param>
-    /// <param name="hasAudio">True when the source has an audio stream.</param>
-    /// <param name="titles">Accepted title overlays (lower thirds); null or empty renders none.</param>
-    /// <param name="brandKit">Optional brand kit: letterbox color and title styling.</param>
-    public static IReadOnlyList<string> BuildExportArguments(
-        string inputPath,
-        IReadOnlyList<RenderSegment> segments,
-        ExportProfile profile,
-        string outputPath,
-        int sourceWidth,
-        int sourceHeight,
-        bool hasAudio,
-        IReadOnlyList<EditProposal>? titles = null,
-        BrandKit? brandKit = null)
+    /// <summary>Builds the full ffmpeg argument list for exporting.</summary>
+    public static IReadOnlyList<string> BuildExportArguments(RenderRequest request)
     {
-        if (segments.Count == 0)
+        if (request.Segments.Count == 0)
         {
-            throw new ArgumentException("A render plan needs at least one segment.", nameof(segments));
+            throw new ArgumentException("A render plan needs at least one segment.", nameof(request));
         }
 
-        var brandColor = BrandColor(brandKit);
-        var titleList = (titles ?? []).Where(t => t.Kind == EditKind.Title && !string.IsNullOrWhiteSpace(t.Text)).ToList();
+        var hasAudio = request.HasAudio && !request.Profile.IsGif;
+        var logoPath = request.BrandKit?.LogoPath;
+
+        var arguments = new List<string> { "-y", "-i", request.InputPath };
+        var inputCount = 1;
+        var cameraInput = AddInput(request.CameraPath);
+        var logoInput = AddInput(logoPath);
 
         var filters = new List<string>();
+        AddSegments(filters, request, hasAudio);
 
-        // concat consumes its inputs interleaved per segment: video first, then audio.
-        var concatInputs = new List<string>();
-
-        for (var i = 0; i < segments.Count; i++)
+        var video = "[joined]";
+        if (cameraInput is { } camera)
         {
-            var segment = segments[i];
-            var index = i.ToString(CultureInfo.InvariantCulture);
-            var start = Fmt(segment.SourceStart);
-            var end = Fmt(segment.SourceEnd);
-            var speed = segment.Speed;
-            var retimed = Math.Abs(speed - 1.0) > 0.0001;
-
-            // Video slice: trim, then retime for speed changes.
-            var slice = $"[0:v]trim=start={start}:end={end},setpts=(PTS-STARTPTS)" + (retimed ? $"/{Fmt(speed)}" : string.Empty);
-            var sliceLabel = $"t{index}";
-            filters.Add(slice + "[" + sliceLabel + "]");
-
-            // Blur: crop the region, blur it, overlay it back on the frame.
-            var videoLabel = sliceLabel;
-            if (segment.Blur is { } blur)
-            {
-                var (cx, cy, cw, ch) = PixelRegion(blur, sourceWidth, sourceHeight);
-                filters.Add($"[{sliceLabel}]split[base{index}][fg{index}]");
-                filters.Add($"[fg{index}]crop={cw}:{ch}:{cx}:{cy},boxblur=luma_radius=20:luma_power=1[fgb{index}]");
-                filters.Add($"[base{index}][fgb{index}]overlay={cx}:{cy}[blur{index}]");
-                videoLabel = $"blur{index}";
-            }
-
-            // Zoom: crop to the region; the scale below then fits it to the target frame.
-            if (segment.Zoom is { } zoom)
-            {
-                var (cx, cy, cw, ch) = PixelRegion(zoom, sourceWidth, sourceHeight);
-                filters.Add($"[{videoLabel}]crop={cw}:{ch}:{cx}:{cy}[zoom{index}]");
-                videoLabel = $"zoom{index}";
-            }
-
-            // Fit into the target frame, letterboxed when the aspect ratios differ.
-            filters.Add($"[{videoLabel}]scale={profile.Width}:{profile.Height}:force_original_aspect_ratio=decrease:flags=lanczos,pad={profile.Width}:{profile.Height}:(ow-iw)/2:(oh-ih)/2:color={brandColor},fps=30[v{index}]");
-
-            // Titles: lower-third text overlays whose window is mapped into this segment's output time.
-            // Multiple titles chain: each reads the previous filter's output.
-            var concatVideoLabel = $"v{index}";
-            var titleNumber = 0;
-            foreach (var title in titleList)
-            {
-                var overlay = BuildTitleFilter(title, segment, profile, brandKit);
-                if (overlay is null)
-                {
-                    continue;
-                }
-
-                var outputLabel = $"vt{index}_{titleNumber:00}";
-                filters.Add($"[{concatVideoLabel}]{overlay}[{outputLabel}]");
-                concatVideoLabel = outputLabel;
-                titleNumber++;
-            }
-
-            concatInputs.Add($"[{concatVideoLabel}]");
-
-            if (hasAudio)
-            {
-                var audio = $"[0:a]atrim=start={start}:end={end},asetpts=PTS-STARTPTS" +
-                    (retimed ? $",atempo={Fmt(Math.Clamp(speed, 0.5, 100.0))}" : string.Empty) +
-                    $"[a{index}]";
-                filters.Add(audio);
-                concatInputs.Add($"[a{index}]");
-            }
+            video = AddCamera(filters, request, camera, video);
         }
 
-        var join = hasAudio
-            ? $"{string.Concat(concatInputs)}concat=n={segments.Count.ToString(CultureInfo.InvariantCulture)}:v=1:a=1[vout][aout]"
-            : $"{string.Concat(concatInputs)}concat=n={segments.Count.ToString(CultureInfo.InvariantCulture)}:v=1:a=0[vout]";
-        filters.Add(join);
-
-        var arguments = new List<string>
+        if (logoInput is { } logo)
         {
-            "-y",
-            "-i", inputPath,
-            "-filter_complex", string.Join(';', filters),
-            "-map", "[vout]",
-        };
+            video = AddLogo(filters, request, logo, video);
+        }
 
+        if (request.BurnCaptionsPath is { } captions)
+        {
+            filters.Add($"{video}subtitles=filename={EscapeFilterValue(captions)}:force_style={EscapeFilterValue(CaptionStyle(request))}[captioned]");
+            video = "[captioned]";
+        }
+
+        filters.Add(request.Profile.IsGif
+            ? $"{video}split[gif][forpalette];[forpalette]palettegen=stats_mode=diff[palette];[gif][palette]paletteuse=dither=bayer:bayer_scale=3[vout]"
+            : $"{video}null[vout]");
+
+        if (hasAudio)
+        {
+            filters.Add($"[ajoined]{(request.Options.CleanVoice ? VoiceCleanup : "anull")}[aout]");
+        }
+
+        arguments.AddRange(["-filter_complex", string.Join(';', filters), "-map", "[vout]"]);
         if (hasAudio)
         {
             arguments.AddRange(["-map", "[aout]"]);
         }
 
-        arguments.AddRange(
-        [
-            "-c:v", "libx264",
-            "-preset", "medium",
-            "-crf", "20",
-            "-pix_fmt", "yuv420p",
-        ]);
+        if (request.Profile.IsGif)
+        {
+            arguments.AddRange(["-loop", "0", request.OutputPath]);
+            return arguments;
+        }
 
+        arguments.AddRange(["-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p"]);
         if (hasAudio)
         {
             arguments.AddRange(["-c:a", "aac", "-b:a", "192k"]);
         }
 
-        arguments.AddRange(["-movflags", "+faststart", outputPath]);
+        arguments.AddRange(["-movflags", "+faststart", request.OutputPath]);
         return arguments;
+
+        int? AddInput(string? path)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return null;
+            }
+
+            arguments.AddRange(["-i", path]);
+            return inputCount++;
+        }
+    }
+
+    /// <summary>Rumble and hiss out, then level to -16 LUFS. loudnorm works at 192 kHz, so the rate is set back.</summary>
+    private const string VoiceCleanup = "highpass=f=80,afftdn=nr=12:nf=-40,loudnorm=I=-16:LRA=11:TP=-1.5,aresample=48000";
+
+    private static void AddSegments(List<string> filters, RenderRequest request, bool hasAudio)
+    {
+        // concat consumes its inputs interleaved per segment: video first, then audio.
+        var concatInputs = new List<string>();
+
+        for (var i = 0; i < request.Segments.Count; i++)
+        {
+            var segment = request.Segments[i];
+            var index = Int(i);
+
+            filters.Add($"[0:v]{TrimVideo(segment, request.Profile.Framerate)}[t{index}]");
+            var video = $"[t{index}]";
+
+            foreach (var blur in segment.Blurs ?? [])
+            {
+                video = AddBlur(filters, blur, request, video);
+            }
+
+            if (segment.Zoom is { } zoom)
+            {
+                var zoomed = $"[z{index}]";
+                filters.Add($"{video}{ZoomFilter(zoom, segment, request)}{zoomed}");
+                video = zoomed;
+            }
+
+            var fitted = $"[v{index}]";
+            filters.Add(FitFilter(request, video, fitted, index));
+            concatInputs.Add(AddTitles(filters, request, segment, fitted, index));
+
+            if (hasAudio)
+            {
+                filters.Add($"[0:a]{TrimAudio(segment)}[a{index}]");
+                concatInputs.Add($"[a{index}]");
+            }
+        }
+
+        filters.Add(string.Concat(concatInputs)
+            + $"concat=n={Int(request.Segments.Count)}:v=1:a={(hasAudio ? "1[joined][ajoined]" : "0[joined]")}");
+    }
+
+    private static string TrimVideo(RenderSegment segment, int framerate) =>
+        $"trim=start={Fmt(segment.SourceStart)}:end={Fmt(segment.SourceEnd)},setpts=(PTS-STARTPTS)"
+        + (IsRetimed(segment) ? $"/{Fmt(segment.Speed)}" : string.Empty)
+        + $",fps={Int(framerate)}";
+
+    private static string TrimAudio(RenderSegment segment) =>
+        $"atrim=start={Fmt(segment.SourceStart)}:end={Fmt(segment.SourceEnd)},asetpts=PTS-STARTPTS"
+        + (IsRetimed(segment) ? Tempo(segment.Speed) : string.Empty);
+
+    private static bool IsRetimed(RenderSegment segment) => Math.Abs(segment.Speed - 1.0) > 0.0001;
+
+    /// <summary>atempo goes no slower than half speed, so slower playback chains two of them.</summary>
+    private static string Tempo(double speed) =>
+        speed < 0.5 ? $",atempo=0.5,atempo={Fmt(speed / 0.5)}" : $",atempo={Fmt(speed)}";
+
+    /// <summary>
+    /// Hides a region by shrinking it to a handful of pixels and stretching it back. Unlike a blur
+    /// radius this works at any region size, and the detail is gone rather than smeared.
+    /// </summary>
+    private static string AddBlur(List<string> filters, EditRegion region, RenderRequest request, string video)
+    {
+        var (x, y, width, height) = PixelRegion(region, request.SourceWidth, request.SourceHeight);
+        var id = Int(filters.Count);
+        var smallWidth = Int(Math.Max(2, width / 24));
+        var smallHeight = Int(Math.Max(1, height / 24));
+
+        filters.Add($"{video}split[keep{id}][hide{id}]");
+        filters.Add($"[hide{id}]crop={Int(width)}:{Int(height)}:{Int(x)}:{Int(y)},"
+            + $"scale={smallWidth}:{smallHeight}:flags=area,scale={Int(width)}:{Int(height)}:flags=bilinear[hidden{id}]");
+        filters.Add($"[keep{id}][hidden{id}]overlay={Int(x)}:{Int(y)}[blur{id}]");
+        return $"[blur{id}]";
+    }
+
+    /// <summary>
+    /// Moves the picture smoothly onto the region and back out. The formula is
+    /// <see cref="ZoomWindow.ProgressAt"/> in ffmpeg's language; the app previews with that one.
+    /// </summary>
+    private static string ZoomFilter(ZoomWindow zoom, RenderSegment segment, RenderRequest request)
+    {
+        // "it" is seconds into this slice of the output; now is the matching moment in the take.
+        var now = $"({Fmt(segment.SourceStart)}+it*{Fmt(segment.Speed)})";
+        var linear = $"clip(min({now}-{Fmt(zoom.Start)},{Fmt(zoom.End)}-{now})/{Fmt(zoom.Ease(segment.Speed))},0,1)";
+        var progress = $"(st(0,{linear})*0+ld(0)*ld(0)*(3-2*ld(0)))";
+
+        var (width, height) = FitSize(request);
+
+        // zoompan moves in whole pixels; working on a doubled picture halves the visible stepping.
+        return $"scale=2*iw:2*ih:flags=bicubic,zoompan=z='1+{Fmt(zoom.Strength - 1)}*{progress}'"
+            + $":x='clip((0.5+{Fmt(zoom.CenterX - 0.5)}*{progress})*iw-iw/zoom/2,0,iw-iw/zoom)'"
+            + $":y='clip((0.5+{Fmt(zoom.CenterY - 0.5)}*{progress})*ih-ih/zoom/2,0,ih-ih/zoom)'"
+            + $":d=1:s={Int(width)}x{Int(height)}:fps={Int(request.Profile.Framerate)}";
+    }
+
+    /// <summary>Fits the picture into the target frame and fills what is left over.</summary>
+    private static string FitFilter(RenderRequest request, string input, string output, string index)
+    {
+        var width = Int(request.Profile.Width);
+        var height = Int(request.Profile.Height);
+        var fit = $"scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos";
+
+        if (request.Options.Background == FrameBackground.Solid || FitSize(request) == (request.Profile.Width, request.Profile.Height))
+        {
+            return $"{input}{fit},pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={BrandColor(request.BrandKit)},setsar=1{output}";
+        }
+
+        var small = $"{Int(request.Profile.Width / 8)}:{Int(request.Profile.Height / 8)}";
+        return $"{input}split[bg{index}][fg{index}];"
+            + $"[bg{index}]scale={small}:force_original_aspect_ratio=increase,crop={small},gblur=sigma=8,eq=brightness=-0.12,scale={width}:{height},setsar=1[soft{index}];"
+            + $"[fg{index}]{fit},setsar=1[sharp{index}];"
+            + $"[soft{index}][sharp{index}]overlay=(W-w)/2:(H-h)/2{output}";
+    }
+
+    /// <summary>The size of the source once it fits the profile, in even pixels.</summary>
+    private static (int Width, int Height) FitSize(RenderRequest request)
+    {
+        var scale = Math.Min(
+            (double)request.Profile.Width / request.SourceWidth,
+            (double)request.Profile.Height / request.SourceHeight);
+        return (
+            Math.Min(request.Profile.Width, Even(request.SourceWidth * scale)),
+            Math.Min(request.Profile.Height, Even(request.SourceHeight * scale)));
+    }
+
+    /// <summary>Lower thirds: each title reads the previous filter's output and draws on top of it.</summary>
+    private static string AddTitles(List<string> filters, RenderRequest request, RenderSegment segment, string video, string index)
+    {
+        var number = 0;
+        foreach (var title in request.Titles)
+        {
+            if (BuildTitleFilter(title, segment, request.Profile, request.BrandKit) is not { } overlay)
+            {
+                continue;
+            }
+
+            var output = $"[vt{index}_{number++:00}]";
+            filters.Add($"{video}{overlay}{output}");
+            video = output;
+        }
+
+        return video;
+    }
+
+    /// <summary>
+    /// The camera as a round bubble in a corner, following the same cuts and speed-ups as the screen.
+    /// The masks are computed once and repeated, so the bubble costs next to nothing per frame.
+    /// </summary>
+    private static string AddCamera(List<string> filters, RenderRequest request, int input, string video)
+    {
+        var inputs = new List<string>();
+        for (var i = 0; i < request.Segments.Count; i++)
+        {
+            // tpad: a camera that stopped early freezes on its last picture instead of shifting everything after it.
+            filters.Add($"[{Int(input)}:v]tpad=stop=-1:stop_mode=clone,{TrimVideo(request.Segments[i], request.Profile.Framerate)}[c{Int(i)}]");
+            inputs.Add($"[c{Int(i)}]");
+        }
+
+        var shortSide = Math.Min(request.Profile.Width, request.Profile.Height);
+        var size = Even(shortSide * 0.24);
+        var ring = Even(Math.Max(2, size * 0.02));
+        var outer = size + 2 * ring;
+        var margin = Even(shortSide * 0.04);
+        var (x, y) = request.Options.Camera switch
+        {
+            CameraPosition.TopLeft => (margin, margin),
+            CameraPosition.TopRight => (request.Profile.Width - outer - margin, margin),
+            CameraPosition.BottomLeft => (margin, request.Profile.Height - outer - margin),
+            _ => (request.Profile.Width - outer - margin, request.Profile.Height - outer - margin),
+        };
+
+        filters.Add($"{string.Concat(inputs)}concat=n={Int(inputs.Count)}:v=1:a=0,"
+            + $"crop='min(iw,ih)':'min(iw,ih)',scale={Int(size)}:{Int(size)}:flags=lanczos,setsar=1[face]");
+        filters.Add($"{CircleMask(size, request.Profile.Framerate)},loop=loop=-1:size=1[mask]");
+        filters.Add("[face][mask]alphamerge[bubble]");
+        filters.Add($"color=c={HexColor(request.BrandKit?.AccentColor) ?? "white"}:s={Int(outer)}x{Int(outer)}:r={Int(request.Profile.Framerate)}:d=0.1,trim=end_frame=1[ringcolor]");
+        filters.Add($"{CircleMask(outer, request.Profile.Framerate)}[ringmask]");
+        filters.Add("[ringcolor][ringmask]alphamerge[ring]");
+        filters.Add($"{video}[ring]overlay={Int(x)}:{Int(y)}[ringed]");
+        filters.Add($"[ringed][bubble]overlay={Int(x + ring)}:{Int(y + ring)}:shortest=1[withcamera]");
+        return "[withcamera]";
+    }
+
+    /// <summary>One frame holding a white, soft-edged circle on black.</summary>
+    private static string CircleMask(int size, int framerate) =>
+        $"color=c=black:s={Int(size)}x{Int(size)}:r={Int(framerate)}:d=0.1,trim=end_frame=1,format=gray,"
+        + "geq=lum='255*clip(W/2-hypot(X-W/2+0.5,Y-H/2+0.5),0,1)'";
+
+    private static string AddLogo(List<string> filters, RenderRequest request, int input, string video)
+    {
+        var shortSide = Math.Min(request.Profile.Width, request.Profile.Height);
+        var height = Even(shortSide * 0.07);
+        var margin = Even(shortSide * 0.04);
+        filters.Add($"[{Int(input)}:v]scale=-1:{Int(height)}:flags=lanczos,format=rgba,colorchannelmixer=aa=0.9[logo]");
+        filters.Add($"{video}[logo]overlay=W-w-{Int(margin)}:{Int(margin)}[withlogo]");
+        return "[withlogo]";
+    }
+
+    /// <summary>Captions in libass style: white on a translucent box, clear of the camera bubble and the progress bar.</summary>
+    private static string CaptionStyle(RenderRequest request)
+    {
+        // libass scales SubRip styles from a virtual 288 pixel high screen.
+        var portrait = request.Profile.Height > request.Profile.Width;
+        var fontName = request.BrandKit?.FontFamily ?? (OperatingSystem.IsWindows() ? "Segoe UI Semibold" : "DejaVu Sans");
+        return $"FontName={fontName.Replace(",", string.Empty)},FontSize={(portrait ? 9 : 15)},PrimaryColour=&H00FFFFFF,"
+            + $"BackColour=&H70000000,OutlineColour=&H70000000,BorderStyle=3,Outline=3,Shadow=0,Alignment=2,MarginV={(portrait ? 60 : 18)}";
     }
 
     /// <summary>
@@ -202,72 +385,67 @@ public static class FfmpegCommandBuilder
     /// </summary>
     internal static string? BuildTitleFilter(EditProposal title, RenderSegment segment, ExportProfile profile, BrandKit? brandKit)
     {
-        if (string.IsNullOrWhiteSpace(title.Text))
+        if (title.Kind != EditKind.Title || string.IsNullOrWhiteSpace(title.Text))
         {
             return null;
         }
 
-        var overlapStart = Math.Max(title.Start, segment.SourceStart);
-        var overlapEnd = Math.Min(title.End, segment.SourceEnd);
-        if (overlapEnd - overlapStart < 0.05)
-        {
-            return null;
-        }
-
-        var localStart = Math.Max(0, (overlapStart - segment.SourceStart) / segment.Speed);
-        var localEnd = Math.Min(segment.OutputDuration, (overlapEnd - segment.SourceStart) / segment.Speed);
+        var localStart = Math.Max(0, (title.Start - segment.SourceStart) / segment.Speed);
+        var localEnd = Math.Min(segment.OutputDuration, (title.End - segment.SourceStart) / segment.Speed);
         if (localEnd - localStart < 0.05)
         {
             return null;
         }
 
-        var fontSize = Math.Max(18, profile.Height / 18);
-        var boxBorder = Math.Max(6, fontSize / 3);
+        var text = ChapterFile.SanitizeTitle(title.Text);
+        var fontSize = TitleFontSize(text, profile);
         var margin = Math.Max(12, profile.Height / 14);
-        var boxColor = BrandColor(brandKit) + "@0.55";
 
-        var font = ResolveTitleFont();
-        var fontPart = font is null ? string.Empty : $"fontfile={QuoteFilterValue(font)}:";
-
-        return "drawtext=" + fontPart +
-            $"text={EscapeDrawText(title.Text!)}" +
-            $":fontsize={fontSize.ToString(CultureInfo.InvariantCulture)}" +
-            ":fontcolor=white:box=1" +
-            $":boxcolor={boxColor}" +
-            $":boxborderw={boxBorder.ToString(CultureInfo.InvariantCulture)}" +
-            ":x=(w-text_w)/2" +
-            $":y=h-th-{margin.ToString(CultureInfo.InvariantCulture)}" +
-            $":enable='between(t,{Fmt(localStart)},{Fmt(localEnd)})'";
+        return $"drawtext={TitleFont(brandKit)}"
+            + $"text={EscapeFilterValue(text)}:expansion=none"
+            + $":fontsize={Int(fontSize)}:fontcolor=white:box=1"
+            + $":boxcolor={BrandColor(brandKit)}@0.55:boxborderw={Int(Math.Max(6, fontSize / 3))}"
+            + $":x=(w-text_w)/2:y=h-th-{Int(margin)}"
+            + $":enable='between(t,{Fmt(localStart)},{Fmt(localEnd)})'";
     }
 
-    /// <summary>
-    /// The brand's primary color as an ffmpeg color literal ("0xRRGGBB"), or black when no valid
-    /// brand kit color is set. Used for letterbox bars and title boxes.
-    /// </summary>
-    internal static string BrandColor(BrandKit? brandKit)
+    /// <summary>Large enough to read on a phone, small enough that a long title stays inside the frame.</summary>
+    private static int TitleFontSize(string text, ExportProfile profile)
     {
-        var hex = brandKit?.PrimaryColor;
-        if (hex is { Length: 7 } value && value[0] == '#' && value[1..].All(Uri.IsHexDigit))
+        const double averageGlyphWidth = 0.58;
+        var preferred = Math.Min(profile.Width, profile.Height) / 18;
+        var widest = (int)(profile.Width * 0.86 / (Math.Max(1, text.Length) * averageGlyphWidth));
+        return Math.Max(12, Math.Min(preferred, widest));
+    }
+
+    private static string TitleFont(BrandKit? brandKit)
+    {
+        if (!string.IsNullOrWhiteSpace(brandKit?.FontFamily))
         {
-            return "0x" + value[1..].ToUpperInvariant();
+            return $"font={EscapeFilterValue(brandKit.FontFamily)}:";
         }
 
-        return "black";
+        return ResolveTitleFont() is { } file ? $"fontfile={EscapeFilterValue(file)}:" : string.Empty;
     }
+
+    /// <summary>The brand's primary color as an ffmpeg color literal ("0xRRGGBB"), or black without a valid one.</summary>
+    internal static string BrandColor(BrandKit? brandKit) => HexColor(brandKit?.PrimaryColor) ?? "black";
+
+    private static string? HexColor(string? hex) =>
+        BrandKit.IsHexColor(hex) ? "0x" + hex![1..].ToUpperInvariant() : null;
 
     /// <summary>
-    /// Escapes title text for ffmpeg's drawtext filter. The value is single-quoted (the filtergraph
-    /// parser then treats its contents literally); inside, a literal backslash becomes "\\" and a
-    /// literal quote becomes '\''. A "%" that starts a "%{...}" expansion is a documented limitation:
-    /// title text should not contain filter expansion syntax.
+    /// Escapes free text or a path for use as a filter option. ffmpeg unescapes twice: the filter
+    /// graph first, the option list second, so characters special to either are escaped for both.
     /// </summary>
-    internal static string EscapeDrawText(string text)
+    internal static string EscapeFilterValue(string value)
     {
-        var escaped = text.Replace("\\", "\\\\").Replace("'", "'\\''");
-        return "'" + escaped + "'";
-    }
+        var option = EscapeEach(value, "\\':");
+        return EscapeEach(option, "\\'[],;");
 
-    private static string QuoteFilterValue(string value) => "'" + value.Replace("'", "'\\''") + "'";
+        static string EscapeEach(string text, string special) =>
+            string.Concat(text.Select(c => special.Contains(c) ? $"\\{c}" : c.ToString()));
+    }
 
     /// <summary>
     /// A bold system font for titles, resolved at build time. When nothing is found, drawtext falls
@@ -298,6 +476,8 @@ public static class FfmpegCommandBuilder
         var rounded = (int)Math.Round(value, MidpointRounding.AwayFromZero);
         return rounded % 2 == 0 ? rounded : rounded + 1;
     }
+
+    private static string Int(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     private static string Fmt(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
 }

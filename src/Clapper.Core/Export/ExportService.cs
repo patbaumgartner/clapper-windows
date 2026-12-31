@@ -44,8 +44,8 @@ public sealed class ExportService
     /// <summary>
     /// Exports one take into <paramref name="outputPath"/> (or a timestamped file in the project's
     /// exports folder). Throws <see cref="InvalidOperationException"/> when the project, take or
-    /// video file cannot be resolved; returns <see cref="ExportResult.Success"/> = false when
-    /// rendering itself fails.
+    /// video file cannot be resolved or nothing is left to render; returns
+    /// <see cref="ExportResult.Success"/> = false when rendering itself fails.
     /// </summary>
     public ExportResult Export(
         ProjectStore store,
@@ -53,46 +53,82 @@ public sealed class ExportService
         string takeId,
         ExportProfile profile,
         string? outputPath = null,
-        TimeSpan? timeout = null)
+        ExportOptions? options = null,
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default)
     {
+        options ??= ExportOptions.Default;
         var project = store.LoadProject(projectId)
             ?? throw new InvalidOperationException($"Project '{projectId}' not found.");
         var take = store.LoadTake(projectId, takeId)
             ?? throw new InvalidOperationException($"Take '{takeId}' not found in project '{projectId}'.");
 
         var videoPath = ResolveVideoPath(store, project, take);
-
-        var brandKit = project.BrandKitId is { } brandKitId ? store.LoadBrandKit(projectId, brandKitId) : null;
-
         var source = _exporter.Probe(videoPath);
-
-        var plan = store.LoadPlan(projectId);
-        var segments = TimelineCompiler.Compile(takeId, take.DurationSeconds, plan);
-        if (segments.Count == 0)
+        if (source.Width == 0 || source.Height == 0)
         {
-            // No accepted edits: re-encode the whole take so the profile still applies.
-            segments = [new RenderSegment(takeId, 0, source.DurationSeconds ?? take.DurationSeconds, 1.0, null, null)];
+            throw new InvalidOperationException($"'{videoPath}' has no picture to export.");
         }
 
-        var titles = plan.Where(p => p.TakeId == takeId && p.Kind == EditKind.Title).ToList();
-        var chapters = TimelineCompiler.MapChaptersToOutput(
-            segments,
-            TimelineCompiler.CompileChapters(plan.Where(p => p.TakeId == takeId)));
+        var plan = store.LoadPlan(projectId).Where(p => p.TakeId == takeId).ToList();
+        var segments = CompileOrExplain(takeId, source.DurationSeconds ?? take.DurationSeconds, plan);
+        var chapters = TimelineCompiler.MapChaptersToOutput(segments, TimelineCompiler.CompileChapters(plan));
 
-        outputPath ??= Path.Combine(
+        outputPath = Path.GetFullPath(outputPath ?? Path.Combine(
             store.ExportsDirectory(projectId),
-            $"{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}-{profile.Id}.mp4");
+            $"{DateTimeOffset.Now:yyyyMMdd-HHmmss}-{profile.Id}.{profile.Format}"));
+
+        RequireExtension(outputPath, profile.Format);
 
         var warnings = new List<string>();
+        var brandKit = UsableBrandKit(store, project, warnings);
+        var cues = BuildCaptions(store, projectId, takeId, segments, options, warnings);
+        var burnPath = options.Captions == CaptionMode.Burn && cues.Count > 0
+            ? Path.Combine(Path.GetTempPath(), $"clapper-captions-{Guid.NewGuid():N}.srt")
+            : null;
 
-        var result = _exporter.Export(videoPath, segments, profile, outputPath, source, timeout, titles, brandKit);
-        if (!result.Success)
+        try
         {
-            return new ExportResult(false, null, segments.Count, 0, warnings,
-                $"ffmpeg failed (exit {result.ExitCode}): {Trim(result.StdErr)}");
+            if (burnPath is not null)
+            {
+                File.WriteAllText(burnPath, CaptionBuilder.ToSrt(cues));
+            }
+
+            var result = _exporter.Export(new RenderRequest
+            {
+                InputPath = videoPath,
+                Segments = segments,
+                Profile = profile,
+                OutputPath = outputPath,
+                SourceWidth = source.Width,
+                SourceHeight = source.Height,
+                HasAudio = source.HasAudio,
+                Titles = plan.Where(p => p.Kind == EditKind.Title).ToList(),
+                BrandKit = brandKit,
+                CameraPath = options.Camera == CameraPosition.Off ? null : FindCamera(store, projectId, take),
+                BurnCaptionsPath = burnPath,
+                Options = options,
+            }, progress, cancellationToken);
+
+            if (!result.Success)
+            {
+                return new ExportResult(false, null, segments.Count, 0, warnings,
+                    result.TimedOut
+                        ? "ffmpeg took too long and was stopped."
+                        : $"ffmpeg failed (exit {result.ExitCode}): {LastLines(result.StdErr)}");
+            }
+        }
+        finally
+        {
+            if (burnPath is not null)
+            {
+                File.Delete(burnPath);
+            }
         }
 
-        if (chapters.Count > 0)
+        WriteCaptionFile(outputPath, options.Captions, cues);
+
+        if (chapters.Count > 0 && !profile.IsGif)
         {
             var muxWarning = EmbedChapters(_exporter, outputPath, chapters, segments.Sum(s => s.OutputDuration));
             if (muxWarning is not null)
@@ -109,6 +145,92 @@ public sealed class ExportService
     }
 
     /// <summary>
+    /// Output paths can come from an agent. Insisting on the right extension means a wrong one
+    /// can never replace a document or a config file with a video.
+    /// </summary>
+    public static void RequireExtension(string path, string extension)
+    {
+        if (!string.Equals(Path.GetExtension(path), "." + extension, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"The output file must end in .{extension}: {path}");
+        }
+    }
+
+    /// <summary>The captions of a take in the time of its edited video. Empty without a transcript.</summary>
+    public static IReadOnlyList<CaptionCue> PreviewCaptions(ProjectStore store, string projectId, string takeId)
+    {
+        var take = store.LoadTake(projectId, takeId)
+            ?? throw new InvalidOperationException($"Take '{takeId}' not found in project '{projectId}'.");
+        var transcript = store.LoadTranscript(projectId, takeId);
+        return transcript is null
+            ? []
+            : CaptionBuilder.Build(transcript, TimelineCompiler.Compile(takeId, take.DurationSeconds, store.LoadPlan(projectId)));
+    }
+
+    /// <summary>Writes captions next to a video: same name, .srt or .vtt. Other modes write nothing.</summary>
+    public static string? WriteCaptionFile(string videoPath, CaptionMode mode, IReadOnlyList<CaptionCue> cues)
+    {
+        if (cues.Count == 0 || mode is not (CaptionMode.Srt or CaptionMode.Vtt))
+        {
+            return null;
+        }
+
+        var isSrt = mode == CaptionMode.Srt;
+        var path = Path.ChangeExtension(videoPath, isSrt ? ".srt" : ".vtt");
+        File.WriteAllText(path, isSrt ? CaptionBuilder.ToSrt(cues) : CaptionBuilder.ToVtt(cues));
+        return path;
+    }
+
+    private static IReadOnlyList<RenderSegment> CompileOrExplain(string takeId, double duration, IReadOnlyList<EditProposal> plan)
+    {
+        var segments = TimelineCompiler.Compile(takeId, duration, plan);
+        return segments.Count > 0
+            ? segments
+            : throw new InvalidOperationException("The accepted cuts remove the whole take, so there is nothing to export. Undo a cut first.");
+    }
+
+    private static IReadOnlyList<CaptionCue> BuildCaptions(
+        ProjectStore store, string projectId, string takeId, IReadOnlyList<RenderSegment> segments, ExportOptions options, List<string> warnings)
+    {
+        if (options.Captions == CaptionMode.Off)
+        {
+            return [];
+        }
+
+        if (store.LoadTranscript(projectId, takeId) is { } transcript)
+        {
+            return CaptionBuilder.Build(transcript, segments);
+        }
+
+        warnings.Add("No captions: this take has not been transcribed yet.");
+        return [];
+    }
+
+    /// <summary>The project's brand kit; a logo that has moved is a warning, not a failed export.</summary>
+    private static BrandKit? UsableBrandKit(ProjectStore store, Project project, List<string> warnings)
+    {
+        var kit = project.BrandKitId is { } id ? store.LoadBrandKit(project.Id, id) : null;
+        if (kit?.LogoPath is { Length: > 0 } logo && !File.Exists(logo))
+        {
+            warnings.Add($"The brand kit logo was not found and is left out: {logo}");
+            kit.LogoPath = null;
+        }
+
+        return kit;
+    }
+
+    private static string? FindCamera(ProjectStore store, string projectId, TakeMeta take)
+    {
+        if (string.IsNullOrEmpty(take.CameraFile))
+        {
+            return null;
+        }
+
+        var path = Path.Combine(store.TakeDirectory(projectId, take.Id), take.CameraFile);
+        return File.Exists(path) ? path : null;
+    }
+
+    /// <summary>
     /// The chapters an export of this take would embed, in output time (after cuts and speed-ups),
     /// including the implicit "Start" chapter at 0. Used by <c>clapper chapters</c> so what the user
     /// sees is exactly what lands in the file.
@@ -120,10 +242,6 @@ public sealed class ExportService
 
         var plan = store.LoadPlan(projectId);
         var segments = TimelineCompiler.Compile(takeId, take.DurationSeconds, plan);
-        if (segments.Count == 0)
-        {
-            segments = [new RenderSegment(takeId, 0, take.DurationSeconds, 1.0, null, null)];
-        }
 
         return TimelineCompiler.MapChaptersToOutput(
             segments,
@@ -174,9 +292,10 @@ public sealed class ExportService
         }
     }
 
-    private static string Trim(string text)
+    /// <summary>ffmpeg explains itself at the end of its output, after pages of stream information.</summary>
+    private static string LastLines(string text)
     {
-        var trimmed = text.Trim();
-        return trimmed.Length <= 400 ? trimmed : trimmed[..400] + "...";
+        var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return string.Join(' ', lines.TakeLast(4));
     }
 }
