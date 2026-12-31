@@ -2,8 +2,11 @@ using System.Text.Json.Serialization;
 
 namespace Clapper.Core.Domain;
 
+/// <summary>Writes event kinds in lower case, like the hooks do and the docs show. Reading ignores case.</summary>
+public sealed class EventKindConverter() : JsonStringEnumConverter<EventKind>(System.Text.Json.JsonNamingPolicy.CamelCase);
+
 /// <summary>What happened on the machine while the take was recorded.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter))]
+[JsonConverter(typeof(EventKindConverter))]
 public enum EventKind
 {
     /// <summary>A terminal command started (and optionally finished) with an exit code.</summary>
@@ -76,6 +79,15 @@ public sealed record EventRecord
 
     /// <summary>Number of clicks in this bucket.</summary>
     public int? Count { get; init; }
+
+    /// <summary>
+    /// Where the click landed, as a fraction of the recorded frame. Only present when the user
+    /// switched on click tracking for the recording; it is what auto-zoom proposals are made from.
+    /// </summary>
+    public double? X { get; init; }
+
+    /// <summary>Vertical counterpart of <see cref="X"/>.</summary>
+    public double? Y { get; init; }
 
     // --- Marker / Note ---
 
