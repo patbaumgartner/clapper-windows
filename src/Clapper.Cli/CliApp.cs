@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using Clapper.Core.Domain;
 using Clapper.Core.Editing;
 using Clapper.Core.Export;
@@ -17,7 +18,9 @@ namespace Clapper.Cli;
 /// </summary>
 public static class CliApp
 {
-    public static string Version { get; } = typeof(CliApp).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+    /// <summary>The full version, "0.3.0-snapshot.12" included, without the commit hash the SDK appends.</summary>
+    public static string Version { get; } = typeof(CliApp).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
     public static int Run(string[] args, TextWriter stdout, TextWriter stderr)
     {
@@ -911,7 +914,7 @@ public static class CliApp
     {
         var options = Options.Parse(args);
         var store = StoreFor(options);
-        var server = new McpServer(store, ExporterFor(options));
+        var server = new McpServer(store, ExporterFor(options), Version);
 
         Console.Error.WriteLine($"clapper MCP server on stdio (protocol {McpServer.LatestProtocolVersion}). Press Ctrl+C to stop.");
         server.RunAsync(Console.OpenStandardInput(), Console.OpenStandardOutput()).GetAwaiter().GetResult();
