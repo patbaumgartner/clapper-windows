@@ -1,0 +1,113 @@
+{
+  "name": "clapper",
+  "displayName": "Clapper",
+  "description": "Tells the Clapper screen recorder which file and line you are looking at. Local only, off by default.",
+  "version": "0.3.0",
+  "publisher": "patbaumgartner",
+  "license": "Apache-2.0",
+  "icon": "images/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/patbaumgartner/clapper-windows.git",
+    "directory": "tools/vscode-clapper-extension"
+  },
+  "bugs": {
+    "url": "https://github.com/patbaumgartner/clapper-windows/issues"
+  },
+  "homepage": "https://github.com/patbaumgartner/clapper-windows/tree/main/tools/vscode-clapper-extension#readme",
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "screen recording",
+    "screencast",
+    "clapper"
+  ],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "main": "./extension.js",
+  "extensionKind": [
+    "ui",
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Workspace values for clapper.exclude are ignored until the workspace is trusted.",
+      "restrictedConfigurations": [
+        "clapper.exclude"
+      ]
+    },
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "Files in virtual workspaces are not logged. Markers still work."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "clapper.startLogging",
+        "title": "Start Logging",
+        "category": "Clapper"
+      },
+      {
+        "command": "clapper.stopLogging",
+        "title": "Stop Logging",
+        "category": "Clapper"
+      },
+      {
+        "command": "clapper.addChapterMarker",
+        "title": "Add Chapter Marker",
+        "category": "Clapper"
+      },
+      {
+        "command": "clapper.markRetakeStart",
+        "title": "Mark Retake Start",
+        "category": "Clapper"
+      },
+      {
+        "command": "clapper.markRetakeEnd",
+        "title": "Mark Retake End",
+        "category": "Clapper"
+      }
+    ],
+    "configuration": {
+      "title": "Clapper",
+      "properties": {
+        "clapper.logOnStartup": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "Start logging the active file and line as soon as VS Code starts."
+        },
+        "clapper.stagingDirectory": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "Absolute path of the directory that receives `clapper-events.jsonl`. Leave empty to use `CLAPPER_STAGING_DIR`, or the default staging directory if that is not set. If you change it, set `CLAPPER_STAGING_DIR` to the same directory for `clapper ingest`."
+        },
+        "clapper.exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "**/.env*",
+            "**/*secret*",
+            "**/*.pem",
+            "**/*.key"
+          ],
+          "scope": "window",
+          "markdownDescription": "Glob patterns for files that are never logged. Matching ignores case. To skip a whole folder, use `**/folder/**`."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}
