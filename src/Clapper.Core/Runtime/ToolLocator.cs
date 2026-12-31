@@ -40,6 +40,12 @@ public static class ToolLocator
         : OperatingSystem.IsMacOS() ? "brew install ffmpeg-full"
         : "sudo apt install ffmpeg";
 
+    /// <summary>Where to get whisper.cpp for this operating system.</summary>
+    public static string WhisperInstallHint =>
+        OperatingSystem.IsMacOS() ? "Install it with: brew install whisper-cpp"
+        : "Download whisper-bin for your system from the newest release named \"b…\" at "
+            + "https://github.com/ggml-org/whisper.cpp/releases, unpack it and add the folder with whisper-cli to PATH.";
+
     private static string Resolve(string name, string environmentVariable) =>
         FromEnvironment(environmentVariable) ?? Find(name) ?? name;
 
