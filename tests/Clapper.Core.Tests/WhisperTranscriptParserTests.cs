@@ -102,4 +102,39 @@ public class WhisperTranscriptParserTests
 
         Assert.Equal(10.0, transcript.Words[^1].End, 1);
     }
+
+    [Fact]
+    public void Token_times_become_word_times_so_pauses_inside_a_sentence_show()
+    {
+        const string json = """
+            {"result":{"language":"de"},"transcription":[{"offsets":{"from":0,"to":6000},"text":" Hallo Welt, ähm los",
+             "tokens":[
+              {"text":"[_BEG_]","offsets":{"from":0,"to":0}},
+              {"text":" Hal","offsets":{"from":100,"to":300}},
+              {"text":"lo","offsets":{"from":300,"to":500}},
+              {"text":" Welt","offsets":{"from":600,"to":900}},
+              {"text":",","offsets":{"from":900,"to":950}},
+              {"text":" ähm","offsets":{"from":3000,"to":3400}},
+              {"text":" los","offsets":{"from":3500,"to":3900}},
+              {"text":"[_TT_300]","offsets":{"from":6000,"to":6000}}]}]}
+            """;
+
+        var transcript = WhisperTranscriptParser.Parse(json);
+
+        Assert.Equal("de", transcript.Language);
+        Assert.Equal(["Hallo", "Welt,", "ähm", "los"], transcript.Words.Select(w => w.Text));
+        Assert.Equal((0.1, 0.5), (transcript.Words[0].Start, transcript.Words[0].End));
+        Assert.Equal((0.95, 3.0), (transcript.FindGaps(1)[0].Start, transcript.FindGaps(1)[0].End));
+    }
+
+    [Fact]
+    public void A_character_split_over_two_tokens_falls_back_to_the_segment_text()
+    {
+        const string json = """
+            {"transcription":[{"offsets":{"from":0,"to":1000},"text":" 你好",
+             "tokens":[{"text":" \uFFFD","offsets":{"from":0,"to":500}},{"text":"\uFFFD好","offsets":{"from":500,"to":1000}}]}]}
+            """;
+
+        Assert.Equal("你好", Assert.Single(WhisperTranscriptParser.Parse(json).Words).Text);
+    }
 }
