@@ -352,7 +352,7 @@ public static class FfmpegCommandBuilder
         var portrait = request.Profile.Height > request.Profile.Width;
         var fontName = request.BrandKit?.FontFamily ?? (OperatingSystem.IsWindows() ? "Segoe UI Semibold" : "DejaVu Sans");
         return $"FontName={fontName.Replace(",", string.Empty)},FontSize={(portrait ? 9 : 15)},PrimaryColour=&H00FFFFFF,"
-            + $"BackColour=&H70000000,OutlineColour=&H70000000,BorderStyle=3,Outline=3,Shadow=0,Alignment=2,MarginV={(portrait ? 60 : 18)}";
+            + $"BackColour=&H70000000,OutlineColour=&H70000000,BorderStyle=4,Outline=0,Shadow=4,Alignment=2,MarginV={(portrait ? 60 : 18)}";
     }
 
     /// <summary>
