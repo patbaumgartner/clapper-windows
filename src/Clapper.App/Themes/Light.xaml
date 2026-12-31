@@ -1,0 +1,21 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Light palette. Both palettes define the same keys; ThemeManager swaps them. -->
+    <SolidColorBrush x:Key="Window" Color="#F5F5F7"/>
+    <SolidColorBrush x:Key="Sidebar" Color="#ECECEF"/>
+    <SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="Raised" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="Fill" Color="#E9E9ED"/>
+    <SolidColorBrush x:Key="FillHover" Color="#DFDFE4"/>
+    <SolidColorBrush x:Key="Text" Color="#1D1D1F"/>
+    <SolidColorBrush x:Key="Secondary" Color="#6A6A6F"/>
+    <SolidColorBrush x:Key="Line" Color="#DCDCE1"/>
+    <SolidColorBrush x:Key="Accent" Color="#0071E3"/>
+    <SolidColorBrush x:Key="AccentHover" Color="#0A7DF2"/>
+    <SolidColorBrush x:Key="AccentSoft" Color="#1F0071E3"/>
+    <SolidColorBrush x:Key="Record" Color="#E8303A"/>
+    <SolidColorBrush x:Key="RecordHover" Color="#F2434C"/>
+    <SolidColorBrush x:Key="Positive" Color="#1B8A3A"/>
+    <SolidColorBrush x:Key="Dim" Color="#40000000"/>
+    <SolidColorBrush x:Key="Switch" Color="#C9C9CE"/>
+</ResourceDictionary>

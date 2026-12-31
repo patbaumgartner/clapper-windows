@@ -1,0 +1,48 @@
+using System.IO;
+using System.Text.Json;
+
+namespace Clapper.App.ViewModels;
+
+/// <summary>Choices worth remembering between two starts. A plain file, like everything else.</summary>
+public sealed record AppSettings
+{
+    public string? Microphone { get; init; }
+
+    public string? Camera { get; init; }
+
+    public int Display { get; init; } = 1;
+
+    public bool UseMicrophone { get; init; } = true;
+
+    public bool FollowClicks { get; init; }
+
+    public bool LogActivity { get; init; } = true;
+
+    public static string DefaultPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Clapper", "settings.json");
+
+    public static AppSettings Load(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path)) ?? new() : new();
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return new(); // Defaults are better than an app that does not start.
+        }
+    }
+
+    public void Save(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, JsonSerializer.Serialize(this));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Not remembering a choice is no reason to interrupt a recording.
+        }
+    }
+}

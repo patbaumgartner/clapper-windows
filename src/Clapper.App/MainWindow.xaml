@@ -1,225 +1,394 @@
 <Window x:Class="Clapper.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:local="clr-namespace:Clapper.App"
-        Title="Clapper — record what you did, not just what you said"
-        Width="1020" Height="680" MinWidth="860" MinHeight="560"
-        WindowStartupLocation="CenterScreen"
-        Background="{StaticResource WindowBackground}">
+        xmlns:views="clr-namespace:Clapper.App.Views"
+        Title="Clapper" Icon="Assets/clapper.ico"
+        Width="1240" Height="800" MinWidth="1020" MinHeight="620"
+        WindowStartupLocation="CenterScreen" AllowDrop="True" UseLayoutRounding="True"
+        Background="{DynamicResource Window}" PreviewKeyDown="Window_PreviewKeyDown" Drop="Window_Drop" DragOver="Window_DragOver"
+        TextOptions.TextFormattingMode="Ideal">
 
-    <Window.Resources>
-        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
-    </Window.Resources>
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="232"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
 
-    <Grid Margin="16">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-
-        <!-- ============================== header ============================== -->
-        <Grid Grid.Row="0" Margin="0,0,0,14">
-            <StackPanel HorizontalAlignment="Left">
-                <TextBlock Text="Clapper" FontSize="22" FontWeight="Bold"/>
-                <TextBlock Text="The open-source recorder that knows what you did — not just what you said."
-                           Foreground="{StaticResource MutedForeground}" FontSize="12"/>
-            </StackPanel>
-            <StackPanel HorizontalAlignment="Right" VerticalAlignment="Bottom">
-                <TextBlock Text="{Binding StoreRoot, StringFormat=Projects: {0}}"
-                           Foreground="{StaticResource MutedForeground}" FontSize="11" HorizontalAlignment="Right"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Ellipse Width="8" Height="8" Fill="{StaticResource Success}" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="100% local — nothing is uploaded, ever" Foreground="{StaticResource MutedForeground}" FontSize="11"/>
-                </StackPanel>
-            </StackPanel>
-        </Grid>
-
-        <!-- ============================== content ============================== -->
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="300"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-
-            <!-- Left: projects and takes -->
-            <Grid Grid.Column="0" Margin="0,0,12,0">
+        <!-- ================================ sidebar ================================ -->
+        <Border Background="{DynamicResource Sidebar}" Padding="12,14,12,14">
+            <Grid>
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="1.4*"/>
+                    <RowDefinition Height="1.3*"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <TextBlock Grid.Row="0" Text="PROJECTS" Style="{StaticResource SectionHeader}"/>
+                <DockPanel Margin="10,0,2,6">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE710;" FontSize="12" Width="26" Height="26"
+                            ToolTip="New project" AutomationProperties.Name="New project" Click="NewProject_Click"/>
+                    <TextBlock Text="Projects" Style="{StaticResource Strong}" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center"/>
+                </DockPanel>
 
-                <ListBox Grid.Row="1" ItemsSource="{Binding Projects}"
-                         SelectedItem="{Binding SelectedProject}"
-                         Margin="0,0,0,8">
+                <TextBox x:Name="ProjectNameBox" Grid.Row="1" Tag="Project name" Margin="0,0,0,6" KeyDown="ProjectName_KeyDown"
+                         AutomationProperties.Name="Name of the new project"
+                         Text="{Binding NewProjectName, UpdateSourceTrigger=PropertyChanged}"
+                         Visibility="{Binding IsNamingProject, Converter={StaticResource Show}}"/>
+
+                <ListBox Grid.Row="2" ItemsSource="{Binding Projects}" SelectedItem="{Binding SelectedProject}"
+                         ItemContainerStyle="{StaticResource SidebarItem}" AutomationProperties.Name="Projects">
+                    <ListBox.ContextMenu>
+                        <ContextMenu><MenuItem Header="Delete project…" Command="{Binding DeleteProjectCommand}"/></ContextMenu>
+                    </ListBox.ContextMenu>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis"/>
+                            <StackPanel>
+                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding Details}" Style="{StaticResource Note}" FontSize="11"/>
+                            </StackPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
 
-                <StackPanel Grid.Row="2" Margin="0,0,0,12">
-                    <Grid>
-                        <TextBox x:Name="NewProjectBox" Text="{Binding NewProjectName, UpdateSourceTrigger=PropertyChanged}"/>
-                        <TextBlock Text="New project name…" Foreground="#FF6B6C74" Margin="8,0,0,0"
-                                   VerticalAlignment="Center" IsHitTestVisible="False" FontSize="12">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Text, ElementName=NewProjectBox}" Value="">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </Grid>
-                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                        <Button Content="+ New project" Command="{Binding NewProjectCommand}" Style="{StaticResource PrimaryButton}"/>
-                        <Button Content="Delete" Command="{Binding DeleteProjectCommand}"/>
-                        <Button Content="⟳" Command="{Binding RefreshCommand}" ToolTip="Refresh from disk"/>
-                    </StackPanel>
-                </StackPanel>
+                <TextBlock Grid.Row="3" Text="Takes" Style="{StaticResource Strong}" Foreground="{DynamicResource Secondary}" Margin="10,14,0,8"
+                           Visibility="{Binding HasTake, Converter={StaticResource Show}}"/>
+                <ListBox Grid.Row="4" ItemsSource="{Binding Takes}" SelectedItem="{Binding SelectedTake}"
+                         ItemContainerStyle="{StaticResource SidebarItem}" AutomationProperties.Name="Takes">
+                    <ListBox.ContextMenu>
+                        <ContextMenu><MenuItem Header="Delete take…" Command="{Binding DeleteTakeCommand}"/></ContextMenu>
+                    </ListBox.ContextMenu>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel>
+                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding Details}" Style="{StaticResource Note}" FontSize="11"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
 
-                <DockPanel Grid.Row="3">
-                    <TextBlock DockPanel.Dock="Top" Text="TAKES" Style="{StaticResource SectionHeader}"/>
-                    <ListBox ItemsSource="{Binding Takes}" SelectedItem="{Binding SelectedTake}">
+                <StackPanel Grid.Row="5" Orientation="Horizontal" Margin="10,10,0,0" ToolTip="{Binding StoreRoot}">
+                    <TextBlock Style="{StaticResource Icon}" Text="&#xE72E;" FontSize="11" Foreground="{DynamicResource Secondary}" Margin="0,0,7,0"/>
+                    <TextBlock Text="Everything stays on this PC" Style="{StaticResource Note}" FontSize="11"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ================================ workspace ================================ -->
+        <Grid Grid.Column="1" Margin="24,16,24,22">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- ffmpeg is missing -->
+            <Border Style="{StaticResource Group}" Margin="0,0,0,16" Visibility="{Binding IsFfmpegMissing, Converter={StaticResource Show}}">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="Copy command" Command="{Binding CopyInstallCommand}" Margin="0,0,8,0"/>
+                        <Button Content="Check again" Command="{Binding CheckSetupCommand}" Style="{StaticResource Primary}"/>
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="One thing is missing: ffmpeg" Style="{StaticResource Strong}"/>
+                        <TextBlock Style="{StaticResource Note}" Text="{Binding InstallCommand, StringFormat='Clapper records and exports with it. Install it with: {0}'}"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- header -->
+            <DockPanel Grid.Row="1" Margin="0,0,0,16" Visibility="{Binding HasProject, Converter={StaticResource Show}}">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="Import…" Command="{Binding ImportCommand}" ToolTip="Use a video you already have. You can also drop it here." Margin="0,0,8,0"/>
+                    <Button Content="Export" Click="OpenExport_Click" Margin="0,0,8,0" IsEnabled="{Binding HasVideo}"/>
+                    <Button Style="{StaticResource RecordButton}" Click="OpenRecord_Click" AutomationProperties.Name="Record">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="9" Height="9" Fill="White" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Record" Foreground="White" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource LargeTitle}">
+                        <TextBlock.Text>
+                            <PriorityBinding>
+                                <Binding Path="SelectedTake.Title"/>
+                                <Binding Path="SelectedProject.Name"/>
+                            </PriorityBinding>
+                        </TextBlock.Text>
+                    </TextBlock>
+                    <TextBlock Text="{Binding SelectedTake.Facts}" Style="{StaticResource Note}" Visibility="{Binding HasTake, Converter={StaticResource Show}}"/>
+                </StackPanel>
+            </DockPanel>
+
+            <!-- a take -->
+            <Grid Grid.Row="2" Visibility="{Binding HasTake, Converter={StaticResource Show}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="316"/>
+                </Grid.ColumnDefinitions>
+                <views:PlayerView x:Name="Player"/>
+
+                <Grid Grid.Column="1" Margin="22,0,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <DockPanel Margin="2,0,2,10">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Accept all" Command="{Binding Review.AcceptAllCommand}"
+                                Visibility="{Binding Review.HasWaiting, Converter={StaticResource Show}}"/>
+                        <TextBlock Text="Edits" Style="{StaticResource Headline}" VerticalAlignment="Center"/>
+                    </DockPanel>
+
+                    <!-- add an edit by hand -->
+                    <Border Grid.Row="1" Style="{StaticResource Group}" Margin="2,0,2,10" Visibility="{Binding Review.NewEdit.IsOpen, Converter={StaticResource Show}}">
+                        <StackPanel>
+                            <ComboBox ItemsSource="{Binding Review.NewEdit.Choices}" SelectedItem="{Binding Review.NewEdit.Choice}"
+                                      AutomationProperties.Name="Kind of edit"/>
+                            <TextBlock Text="{Binding Review.NewEdit.Choice.Hint}" Style="{StaticResource Note}" Margin="2,8,0,10"/>
+                            <TextBox Tag="Text" Text="{Binding Review.NewEdit.Text, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10"
+                                     AutomationProperties.Name="Text" Visibility="{Binding Review.NewEdit.NeedsText, Converter={StaticResource Show}}"/>
+                            <UniformGrid Rows="1" Margin="0,0,0,12">
+                                <Button Click="StartHere_Click" Margin="0,0,4,0" Padding="8,6" ToolTip="Start at the playhead">
+                                    <TextBlock Text="{Binding Review.NewEdit.StartText, StringFormat='From {0}'}"/>
+                                </Button>
+                                <Button Click="EndHere_Click" Margin="4,0,0,0" Padding="8,6" ToolTip="End at the playhead"
+                                        Visibility="{Binding Review.NewEdit.NeedsEnd, Converter={StaticResource Show}}">
+                                    <TextBlock Text="{Binding Review.NewEdit.EndText, StringFormat='To {0}'}"/>
+                                </Button>
+                            </UniformGrid>
+                            <UniformGrid Rows="1">
+                                <Button Content="Cancel" Command="{Binding Review.NewEdit.CancelCommand}" Margin="0,0,4,0"/>
+                                <Button Content="Add" Command="{Binding Review.NewEdit.AddCommand}" Style="{StaticResource Primary}" Margin="4,0,0,0"/>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- nothing yet -->
+                    <StackPanel Grid.Row="2" VerticalAlignment="Center" Margin="12,0" Visibility="{Binding Review.HasItems, Converter={StaticResource Hide}}">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8C6;" FontSize="30" Foreground="{DynamicResource Secondary}"/>
+                        <TextBlock Text="Let Clapper tidy up" Style="{StaticResource Headline}" HorizontalAlignment="Center" Margin="0,14,0,6"/>
+                        <TextBlock Style="{StaticResource Note}" TextAlignment="Center"
+                                   Text="It finds pauses, slips and long builds and suggests what to do with them. You decide about each one."/>
+                    </StackPanel>
+
+                    <ListBox Grid.Row="2" ItemsSource="{Binding Review.Items}" SelectedItem="{Binding Review.Selected}"
+                             ItemContainerStyle="{StaticResource CardItem}" AutomationProperties.Name="Edits"
+                             VirtualizingPanel.ScrollUnit="Pixel">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis"/>
+                                <StackPanel>
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding When}" Style="{StaticResource Note}" VerticalAlignment="Center"/>
+                                        <Ellipse Width="9" Height="9" Fill="{Binding Kind, Converter={StaticResource KindBrush}}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding Title}" Style="{StaticResource Strong}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <TextBlock Text="{Binding Reason}" Style="{StaticResource Note}" Margin="18,4,0,0"
+                                               Visibility="{Binding ShowsReason, Converter={StaticResource Show}}"/>
+                                    <TextBox Text="{Binding Text, UpdateSourceTrigger=LostFocus}" Margin="16,6,0,0" Padding="6,4" KeyDown="CardText_KeyDown"
+                                             AutomationProperties.Name="Text" Visibility="{Binding HasText, Converter={StaticResource Show}}"/>
+                                    <UniformGrid Rows="1" Margin="16,10,0,0" Visibility="{Binding IsWaiting, Converter={StaticResource Show}}">
+                                        <Button Content="Keep as is" Padding="8,5" Margin="0,0,4,0" CommandParameter="{Binding}"
+                                                Command="{Binding DataContext.Review.RejectCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"/>
+                                        <Button Content="Accept" Padding="8,5" Margin="4,0,0,0" Style="{StaticResource Primary}" CommandParameter="{Binding}"
+                                                Command="{Binding DataContext.Review.AcceptCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"/>
+                                    </UniformGrid>
+                                    <DockPanel Margin="18,6,0,0" Visibility="{Binding IsDecided, Converter={StaticResource Show}}">
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Undo" CommandParameter="{Binding}"
+                                                Command="{Binding DataContext.Review.UndoCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"/>
+                                        <TextBlock Text="{Binding Verdict}" VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Note}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsAccepted}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Positive}"/></DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </DockPanel>
+                                </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
-                </DockPanel>
+
+                    <StackPanel Grid.Row="3" Margin="2,12,2,0">
+                        <DockPanel Margin="0,0,0,10">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Copy chapters" Command="{Binding Review.CopyChaptersCommand}"
+                                    Visibility="{Binding Review.HasChapters, Converter={StaticResource Show}}"/>
+                            <TextBlock Text="{Binding Review.Summary}" Style="{StaticResource Note}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Button Content="Suggest edits" Command="{Binding Review.FindEditsCommand}" Padding="14,9"/>
+                    </StackPanel>
+                </Grid>
             </Grid>
 
-            <!-- Right: record, review, export -->
-            <Grid Grid.Column="1">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
+            <!-- a project without takes -->
+            <StackPanel Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="400">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding HasProject}" Value="True"/>
+                                    <Condition Binding="{Binding HasTake}" Value="False"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </MultiDataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE714;" FontSize="40" Foreground="{DynamicResource Secondary}"/>
+                <TextBlock Text="Ready for your first take" Style="{StaticResource LargeTitle}" HorizontalAlignment="Center" Margin="0,18,0,8"/>
+                <TextBlock Style="{StaticResource Note}" FontSize="14" LineHeight="21" TextAlignment="Center"
+                           Text="Press Record and do your thing. Or drop a video you already have into this window."/>
+            </StackPanel>
 
-                <!-- record -->
-                <Border Grid.Row="0" Background="{StaticResource PanelBackground}"
-                        BorderBrush="{StaticResource PanelBorder}" BorderThickness="1"
-                        CornerRadius="6" Padding="12" Margin="0,0,0,10">
-                    <StackPanel>
-                        <TextBlock Text="RECORD" Style="{StaticResource SectionHeader}"/>
-                        <StackPanel Orientation="Horizontal">
-                            <Button Content="●  Record screen" Command="{Binding RecordCommand}"
-                                    Style="{StaticResource PrimaryButton}" MinWidth="150"/>
-                            <Button Content="■  Stop" Command="{Binding StopRecordingCommand}"
-                                    Background="{StaticResource Danger}" BorderBrush="{StaticResource Danger}"
-                                    MinWidth="90"
-                                    Visibility="{Binding IsRecording, Converter={StaticResource BoolToVis}}"/>
-                            <TextBlock Text="{Binding RecordingElapsedDisplay}" FontSize="18" FontWeight="SemiBold"
-                                       Foreground="{StaticResource Danger}" VerticalAlignment="Center" Margin="14,0,0,0"
-                                       Visibility="{Binding IsRecording, Converter={StaticResource BoolToVis}}"/>
-                            <CheckBox Content="Mic" IsChecked="{Binding RecordMic}" VerticalAlignment="Center" Margin="18,0,0,0"/>
-                            <CheckBox Content="Camera" IsChecked="{Binding RecordCamera}" VerticalAlignment="Center" Margin="10,0,0,0"/>
-                        </StackPanel>
-                        <TextBlock Text="Recordings are written as 15-minute chunks — a crash only ever loses the chunk being written."
-                                   Foreground="{StaticResource MutedForeground}" FontSize="11" Margin="0,8,0,0"/>
-                    </StackPanel>
-                </Border>
-
-                <!-- review -->
-                <Border Grid.Row="1" Background="{StaticResource PanelBackground}"
-                        BorderBrush="{StaticResource PanelBorder}" BorderThickness="1"
-                        CornerRadius="6" Padding="12" Margin="0,0,0,10">
-                    <DockPanel>
-                        <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
-                            <TextBlock Text="REVIEW — every change waits for your yes" Style="{StaticResource SectionHeader}"
-                                       HorizontalAlignment="Left"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button Content="Rough cut" Command="{Binding RoughCutCommand}"
-                                        ToolTip="Automatic first pass: fillers, pauses, dead air, restarts, build speed-ups — as proposals"/>
-                                <Button Content="Accept" Command="{Binding AcceptCommand}" Style="{StaticResource PrimaryButton}"/>
-                                <Button Content="Reject" Command="{Binding RejectCommand}"/>
-                                <Button Content="Undo" Command="{Binding UndoCommand}"/>
-                            </StackPanel>
-                        </Grid>
-                        <ListBox ItemsSource="{Binding Proposals}" SelectedItem="{Binding SelectedProposal}">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="{Binding Display}" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Grid.Column="1" Text="{Binding Status}" Margin="10,0,0,0"
-                                                   Foreground="{StaticResource MutedForeground}" FontSize="11"/>
-                                    </Grid>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-                    </DockPanel>
-                </Border>
-
-                <!-- export -->
-                <Border Grid.Row="2" Background="{StaticResource PanelBackground}"
-                        BorderBrush="{StaticResource PanelBorder}" BorderThickness="1"
-                        CornerRadius="6" Padding="12" Margin="0,0,0,10">
-                    <StackPanel>
-                        <TextBlock Text="EXPORT &amp; IMPORT" Style="{StaticResource SectionHeader}"/>
-                        <StackPanel Orientation="Horizontal">
-                            <ComboBox Width="230" ItemsSource="{Binding ExportProfiles}"
-                                      SelectedItem="{Binding ExportProfile}" DisplayMemberPath="DisplayName"
-                                      Margin="0,0,8,0"/>
-                            <CheckBox Content="All profiles (remix)" IsChecked="{Binding ExportAllProfiles}"
-                                      VerticalAlignment="Center" Margin="0,0,12,0"/>
-                            <Button Content="Export video" Command="{Binding ExportCommand}" Style="{StaticResource PrimaryButton}"/>
-                            <Button Content="Import video…" Click="ImportVideo_Click"/>
-                        </StackPanel>
-                        <Grid Margin="0,8,0,0">
-                            <TextBox x:Name="TakeTitleBox" Text="{Binding NewTakeTitle, UpdateSourceTrigger=PropertyChanged}"/>
-                            <TextBlock Text="Take title (optional, for the next record or import)…" Foreground="#FF6B6C74"
-                                       Margin="8,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" FontSize="12">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Text, ElementName=TakeTitleBox}" Value="">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                        </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </Grid>
-                    </StackPanel>
-                </Border>
-
-                <!-- chapters -->
-                <Border Grid.Row="3" Background="{StaticResource PanelBackground}"
-                        BorderBrush="{StaticResource PanelBorder}" BorderThickness="1"
-                        CornerRadius="6" Padding="12"
-                        Visibility="{Binding HasChapters, Converter={StaticResource BoolToVis}}">
-                    <StackPanel>
-                        <TextBlock Text="CHAPTERS (embedded in exports; paste into YouTube with the same text)"
-                                   Style="{StaticResource SectionHeader}"/>
-                        <TextBlock Text="{Binding ChaptersText}" FontFamily="Consolas" FontSize="12"/>
-                    </StackPanel>
-                </Border>
-            </Grid>
+            <!-- the very first start -->
+            <StackPanel Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" Width="380"
+                        Visibility="{Binding HasProjects, Converter={StaticResource Hide}}">
+                <Image Source="Assets/clapper-512.png" Width="112" Height="112" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <TextBlock Text="Welcome to Clapper" Style="{StaticResource LargeTitle}" FontSize="28" HorizontalAlignment="Center" Margin="0,18,0,8"/>
+                <TextBlock Style="{StaticResource Note}" FontSize="14" LineHeight="21" TextAlignment="Center"
+                           Text="Record your screen. Clapper remembers what you did and helps you cut it down to the good parts."/>
+                <TextBox x:Name="FirstProjectBox" Tag="Name your first project" Margin="0,24,0,10" Padding="12,9" KeyDown="ProjectName_KeyDown"
+                         AutomationProperties.Name="Name of your first project"
+                         Text="{Binding NewProjectName, UpdateSourceTrigger=PropertyChanged}"/>
+                <Button Content="Create project" Command="{Binding CreateProjectCommand}" Style="{StaticResource Primary}" Padding="14,10"/>
+            </StackPanel>
         </Grid>
 
-        <!-- ============================== status bar ============================== -->
-        <Border Grid.Row="2" Background="{StaticResource PanelBackground}"
-                BorderBrush="{StaticResource PanelBorder}" BorderThickness="1"
-                CornerRadius="4" Padding="10,6" Margin="0,12,0,0">
-            <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" FontSize="12"
-                       Foreground="{StaticResource MutedForeground}" MaxHeight="52"/>
+        <!-- ================================ busy and messages ================================ -->
+        <Border Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="24,0,24,26" CornerRadius="14" Padding="18,12"
+                Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1" MinWidth="340"
+                Visibility="{Binding IsBusy, Converter={StaticResource Show}}">
+            <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.25"/></Border.Effect>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Cancel" Style="{StaticResource Link}" Command="{Binding CancelCommand}" Margin="14,0,0,0" VerticalAlignment="Center"/>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding BusyText}" Margin="0,0,0,8"/>
+                    <ProgressBar Maximum="1" Value="{Binding Progress, Mode=OneWay}" IsIndeterminate="{Binding IsIndeterminate}"/>
+                </StackPanel>
+            </DockPanel>
         </Border>
+
+        <Border Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="24,0,24,26" CornerRadius="14" Padding="18,10,10,10"
+                Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1" MaxWidth="680"
+                AutomationProperties.LiveSetting="Polite" Visibility="{Binding HasNotice, Converter={StaticResource Show}}">
+            <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.25"/></Border.Effect>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE711;" FontSize="10" Width="28" Height="28"
+                        Command="{Binding DismissNoticeCommand}" AutomationProperties.Name="Close message" Margin="8,0,0,0"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="{Binding NoticeActionName}" Command="{Binding NoticeActionCommand}"
+                        Visibility="{Binding HasNoticeAction, Converter={StaticResource Show}}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            </DockPanel>
+        </Border>
+
+        <!-- ================================ record sheet ================================ -->
+        <Grid Grid.ColumnSpan="2" Background="{DynamicResource Dim}" Visibility="{Binding Recording.IsOpen, Converter={StaticResource Show}}"
+              KeyboardNavigation.TabNavigation="Cycle">
+            <Border Style="{StaticResource Sheet}">
+                <StackPanel>
+                    <TextBlock Text="Record" Style="{StaticResource LargeTitle}" Margin="0,0,0,16"/>
+                    <TextBox x:Name="TakeTitleBox" Tag="Name this take (optional)" Text="{Binding Recording.Title, UpdateSourceTrigger=PropertyChanged}" Padding="10,8"
+                             AutomationProperties.Name="Name of the take"/>
+                    <Grid Margin="0,16,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                        <TextBlock Text="Screen" VerticalAlignment="Center"/>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding Recording.DisplayChoices}" SelectedItem="{Binding Recording.Display}" AutomationProperties.Name="Screen"/>
+                        <TextBlock Grid.Row="1" Text="Microphone" VerticalAlignment="Center"/>
+                        <ComboBox Grid.Row="1" Grid.Column="1" Margin="0,8" ItemsSource="{Binding Recording.Microphones}" SelectedItem="{Binding Recording.Microphone}" AutomationProperties.Name="Microphone"/>
+                        <TextBlock Grid.Row="2" Text="Camera" VerticalAlignment="Center"/>
+                        <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Recording.Cameras}" SelectedItem="{Binding Recording.Camera}" AutomationProperties.Name="Camera"/>
+                    </Grid>
+                    <Border Style="{StaticResource Group}" Margin="0,18,0,0">
+                        <StackPanel>
+                            <CheckBox IsChecked="{Binding Recording.LogActivity}">
+                                <StackPanel>
+                                    <TextBlock Text="Remember what I do"/>
+                                    <TextBlock Style="{StaticResource Note}" FontSize="11" Text="Which window is in front and how much you type. Never what you type."/>
+                                </StackPanel>
+                            </CheckBox>
+                            <Rectangle Height="1" Fill="{DynamicResource Line}" Margin="0,10"/>
+                            <CheckBox IsChecked="{Binding Recording.FollowClicks}">
+                                <StackPanel>
+                                    <TextBlock Text="Suggest zooms where I click"/>
+                                    <TextBlock Style="{StaticResource Note}" FontSize="11" Text="Saves the position of your clicks with the take."/>
+                                </StackPanel>
+                            </CheckBox>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Style="{StaticResource Note}" Margin="2,14,0,0"
+                               Text="A small control stays on top while you record. It does not show up in the video. Stop with Ctrl+Shift+F9."/>
+                    <UniformGrid Rows="1" Margin="0,20,0,0">
+                        <Button Content="Cancel" Click="CloseSheets_Click" Margin="0,0,5,0" Padding="14,9"/>
+                        <Button Content="Start recording" Style="{StaticResource RecordButton}" Command="{Binding Recording.StartCommand}" Margin="5,0,0,0" Padding="14,9"/>
+                    </UniformGrid>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- ================================ export sheet ================================ -->
+        <Grid Grid.ColumnSpan="2" Background="{DynamicResource Dim}" Visibility="{Binding Export.IsOpen, Converter={StaticResource Show}}"
+              KeyboardNavigation.TabNavigation="Cycle">
+            <Border Style="{StaticResource Sheet}">
+                <StackPanel>
+                    <TextBlock Text="Export" Style="{StaticResource LargeTitle}"/>
+                    <TextBlock Text="{Binding Review.Summary}" Style="{StaticResource Note}" Margin="0,2,0,16"/>
+                    <Border Style="{StaticResource Group}" Padding="6">
+                        <ItemsControl x:Name="ProfileList" ItemsSource="{Binding Export.Profiles}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <CheckBox Style="{StaticResource CheckRow}" IsChecked="{Binding IsSelected}" AutomationProperties.Name="{Binding Name}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding Name}"/>
+                                            <TextBlock Text="{Binding Details}" Style="{StaticResource Note}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </CheckBox>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+                    <Grid Margin="0,16,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                        <TextBlock Text="Captions" VerticalAlignment="Center"/>
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding Export.CaptionChoices}" SelectedItem="{Binding Export.Captions}"
+                                  IsEnabled="{Binding Review.HasTranscript}" AutomationProperties.Name="Captions"/>
+                        <TextBlock Grid.Row="1" Text="Camera" VerticalAlignment="Center"/>
+                        <ComboBox Grid.Row="1" Grid.Column="1" Margin="0,8,0,0" ItemsSource="{Binding Export.CameraChoices}" SelectedItem="{Binding Export.Camera}"
+                                  AutomationProperties.Name="Camera position">
+                            <ComboBox.Style>
+                                <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SelectedTake.CameraPath}" Value="{x:Null}"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ComboBox.Style>
+                        </ComboBox>
+                    </Grid>
+                    <Border Style="{StaticResource Group}" Margin="0,16,0,0">
+                        <StackPanel>
+                            <CheckBox IsChecked="{Binding Export.CleanVoice}"
+                                      Content="Clean up my voice" ToolTip="Less background noise, even loudness"/>
+                            <Rectangle Height="1" Fill="{DynamicResource Line}" Margin="0,10"/>
+                            <CheckBox IsChecked="{Binding Export.SoftBackground}"
+                                      Content="Soft background around the video" ToolTip="Fills the frame with a blurred copy of the video instead of plain bars"/>
+                        </StackPanel>
+                    </Border>
+                    <UniformGrid Rows="1" Margin="0,22,0,0">
+                        <Button Content="Cancel" Click="CloseSheets_Click" Margin="0,0,5,0" Padding="14,9"/>
+                        <Button Content="Export" Style="{StaticResource Primary}" Command="{Binding Export.ExportCommand}" Margin="5,0,0,0" Padding="14,9"/>
+                    </UniformGrid>
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>
