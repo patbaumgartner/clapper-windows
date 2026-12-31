@@ -224,7 +224,7 @@ public sealed class RecordingService : IDisposable
             cameraDevice = FirstDevice(_recorder.ListDevices(), isVideo: true, "camera");
         }
 
-        return spec with { MicDevice = micDevice, CameraDevice = cameraDevice };
+        return _recorder.ChooseMethod(spec with { MicDevice = micDevice, CameraDevice = cameraDevice });
     }
 
     private static string FirstDevice(IReadOnlyList<CaptureDevice> devices, bool isVideo, string what)

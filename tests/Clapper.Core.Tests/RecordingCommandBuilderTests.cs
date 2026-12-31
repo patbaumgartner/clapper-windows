@@ -190,4 +190,20 @@ public class RecordingCommandBuilderTests
 
         Assert.Contains("clapper add", error.Message);
     }
+
+    [Fact]
+    public void The_graphics_card_records_and_encodes_when_it_can()
+    {
+        var spec = new RecordingSpec { Platform = CapturePlatform.Windows, Method = CaptureMethod.GpuEncoded, GpuOutput = 1 };
+        var args = string.Join(' ', RecordingCommandBuilder.BuildRecordArguments(spec, "chunk_%03d.mp4", null));
+
+        Assert.Contains("ddagrab=output_idx=1:framerate=30", args);
+        Assert.Contains("h264_mf -hw_encoding 1", args);
+        Assert.Contains("-g 60", args); // chunks can only start at a keyframe
+
+        // ddagrab reads whole monitors, so a single window falls back to gdigrab.
+        var window = string.Join(' ', RecordingCommandBuilder.BuildRecordArguments(spec with { WindowTitle = "Editor" }, "chunk_%03d.mp4", null));
+        Assert.Contains("gdigrab", window);
+        Assert.Contains("libx264", window);
+    }
 }

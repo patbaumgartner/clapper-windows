@@ -20,7 +20,7 @@ public static class Doctor
             ? "supported by this ffmpeg"
             : throw new InvalidOperationException($"this ffmpeg cannot draw text; get a complete one with: {ToolLocator.FfmpegInstallCommand}"));
         Check("project folder", required: true, () => WritableFolder(options.Value("root") ?? ProjectStore.DefaultRoot));
-        Check("screen recording", required: false, DescribeScreen);
+        Check("screen recording", required: false, () => DescribeScreen(options));
         Check("microphone and camera", required: false, DescribeDevices);
         Check("whisper.cpp (captions, filler words)", required: false, () => ToolLocator.Whisper
             ?? throw new InvalidOperationException("not found; get it from https://github.com/ggml-org/whisper.cpp/releases"));
@@ -65,12 +65,23 @@ public static class Doctor
         return path;
     }
 
-    private static string DescribeScreen()
+    private static string DescribeScreen(Options options)
     {
         switch (CapturePlatforms.Current)
         {
             case CapturePlatform.Windows:
-                return string.Join(", ", Displays.All());
+                var displays = Displays.All();
+                using (var recorder = new ScreenRecorder(new ProcessRunner(), options.Value("ffmpeg")))
+                {
+                    var method = recorder.ChooseMethod(new RecordingSpec { Region = displays.Count > 0 ? displays[0].Region : null }).Method;
+                    return $"{string.Join(", ", displays)}; " + method switch
+                    {
+                        CaptureMethod.GpuEncoded => "recorded and encoded by the graphics card",
+                        CaptureMethod.Gpu => "recorded by the graphics card",
+                        _ => "recorded the compatible way, which is slow on large screens",
+                    };
+                }
+
             case CapturePlatform.LinuxX11 when Environment.GetEnvironmentVariable("DISPLAY") is { Length: > 0 } display:
                 return Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") is { Length: > 0 }
                     ? $"X11 display {display}, but this is a Wayland session: only X11 windows are visible to the recorder"
