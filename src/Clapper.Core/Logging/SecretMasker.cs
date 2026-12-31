@@ -20,7 +20,7 @@ public static partial class SecretMasker
         @"[A-Za-z0-9_.\-]*(password|passwd|passphrase|pwd|secret|token|credential|api[_-]?key|access[_-]?key|account[_-]?key|private[_-]?key)s?(_[A-Za-z0-9_]+)?";
 
     /// <summary>A value: a whole quoted string (spaces included), or everything up to a space or semicolon.</summary>
-    private const string SecretValue = @"(""[^""]*""|'[^']*'|[^\s;]+)";
+    private const string SecretValue = @"(""([^""\\]|\\.)*""|'[^']*'|[^\s;]+)";
 
     /// <summary>Tokens that are recognizable on their own, whatever surrounds them.</summary>
     [GeneratedRegex(
@@ -40,16 +40,16 @@ public static partial class SecretMasker
     [GeneratedRegex(@"\b(?<scheme>Bearer|Basic)\s+[A-Za-z0-9._~+/\-]{8,}=*", RegexOptions.ExplicitCapture | RegexOptions.IgnoreCase)]
     private static partial Regex AuthorizationHeader();
 
-    [GeneratedRegex(@"(?<key>" + SecretName + @"[""']?\s*[=:]\s*)(?!Bearer\b|Basic\b|\[redacted\])" + SecretValue, RegexOptions.ExplicitCapture | RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<key>" + SecretName + @"[""']?\s*[=:]\s*)(?!Bearer\b|Basic\b)" + SecretValue, RegexOptions.ExplicitCapture | RegexOptions.IgnoreCase)]
     private static partial Regex KeyValueSecret();
 
     [GeneratedRegex(@"(?<key>(^|\s)--?" + SecretName + @"\s+)(?!-)" + SecretValue, RegexOptions.ExplicitCapture | RegexOptions.IgnoreCase)]
     private static partial Regex FlagSecret();
 
-    [GeneratedRegex(@"(?<key>(^|\s)(-u|--user)[\s=]*[""']?[^:\s""']+:)[^\s""']+", RegexOptions.ExplicitCapture)]
+    [GeneratedRegex(@"(?<key>(^|\s)(-u|--user)[\s=]*[""']?[^:\s""']+:)(""[^""]*""|'[^']*'|[^\s""']+)", RegexOptions.ExplicitCapture)]
     private static partial Regex CurlUserPassword();
 
-    [GeneratedRegex(@"(?<prefix>[A-Za-z][A-Za-z0-9+.\-]*://[^:/\s@]*:)[^@\s]+@", RegexOptions.ExplicitCapture)]
+    [GeneratedRegex(@"(?<prefix>[A-Za-z][A-Za-z0-9+.\-]*://[^:/\s@]*:)[^@\s]+(@[^@\s/]+)*@", RegexOptions.ExplicitCapture)]
     private static partial Regex UrlBasicAuth();
 
     [GeneratedRegex(@"(?<key>[?&](sig|signature|X-Amz-Signature|key|code)=)[^&\s""']+", RegexOptions.ExplicitCapture | RegexOptions.IgnoreCase)]
