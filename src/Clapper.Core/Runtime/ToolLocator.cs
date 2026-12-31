@@ -37,7 +37,7 @@ public static class ToolLocator
     /// <summary>The one-line ffmpeg install command for this operating system.</summary>
     public static string FfmpegInstallCommand =>
         OperatingSystem.IsWindows() ? "winget install Gyan.FFmpeg"
-        : OperatingSystem.IsMacOS() ? "brew install ffmpeg"
+        : OperatingSystem.IsMacOS() ? "brew install ffmpeg-full"
         : "sudo apt install ffmpeg";
 
     private static string Resolve(string name, string environmentVariable) =>
@@ -52,6 +52,13 @@ public static class ToolLocator
     private static IEnumerable<string> SearchDirectories()
     {
         yield return AppContext.BaseDirectory;
+
+        if (OperatingSystem.IsMacOS())
+        {
+            // Homebrew's plain ffmpeg cannot draw text. The full one is not linked into PATH, so it is looked up first.
+            yield return "/opt/homebrew/opt/ffmpeg-full/bin";
+            yield return "/usr/local/opt/ffmpeg-full/bin";
+        }
 
         var path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
         foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
