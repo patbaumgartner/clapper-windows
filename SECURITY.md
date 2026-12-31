@@ -8,7 +8,7 @@ Clapper is a local-first application: it has **no network code**, no cloud, and 
 1. **The event log and secret masking** — whether secrets can reach disk or an agent through Clapper
    ([docs/privacy.md](docs/privacy.md), `SecretMasker`).
 2. **File handling** — path traversal, atomic writes, and the project store
-   ([ADR-0004](docs/adr/0004-file-based-project-format.md)).
+   ([ADR-0004](docs/adr/0004-file-based-project-format.md)). Ids and output paths can come from an agent and are checked.
 3. **The MCP server** — whether a connected agent can do anything the user did not approve
    ([ADR-0006](docs/adr/0006-mcp-server-design.md), [ADR-0007](docs/adr/0007-proposal-approval-model.md)).
 4. **External process invocation** — ffmpeg/whisper argument handling (`IProcessRunner`, no shell interpolation).
@@ -17,7 +17,7 @@ Clapper is a local-first application: it has **no network code**, no cloud, and 
 
 **Please do not open a public issue for security vulnerabilities.**
 
-Email the maintainer (see the contact on their GitHub profile) with:
+[Report it privately on GitHub](https://github.com/patbaumgartner/clapper-windows/security/advisories/new) with:
 
 - A description of the vulnerability and its impact.
 - Steps to reproduce, including any relevant files from a Clapper project (redact private content).
@@ -35,7 +35,12 @@ we will credit you in the release notes unless you prefer to stay anonymous.
 
 ## Supported versions
 
-| Version | Supported |
-|---|---|
-| 0.1.x | ✅ |
-| < 0.1 | ❌ |
+Fixes go into the latest release. Older ones are not maintained while Clapper is below 1.0.
+
+## Check a download
+
+Every release has a `SHA256SUMS.txt` and a build attestation:
+
+```
+gh attestation verify <file> -R patbaumgartner/clapper-windows
+```

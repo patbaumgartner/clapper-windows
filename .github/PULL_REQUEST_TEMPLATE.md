@@ -16,7 +16,7 @@
 - [ ] `dotnet test Clapper.slnx` is green
 - [ ] Behavior changes have tests; the core stayed platform-independent (`net10.0`)
 - [ ] No new network calls, no telemetry (ADR-0003); nothing applies without user approval (ADR-0007)
-- [ ] Docs updated where the product moved (README status table / use-cases / ADR)
+- [ ] Docs updated where the product moved (README, use cases, changelog, ADR)
 
 ## Evidence
 

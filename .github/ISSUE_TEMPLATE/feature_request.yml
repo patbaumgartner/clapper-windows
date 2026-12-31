@@ -6,8 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the idea! Before filing, check the [use cases](../docs/use-cases.md)
-        and the [ADRs](../docs/adr) — some ideas may already be planned or decided against.
+        Thanks for the idea! Before filing, check the [use cases](https://github.com/patbaumgartner/clapper-windows/blob/main/docs/use-cases.md)
+        and the [decision records](https://github.com/patbaumgartner/clapper-windows/tree/main/docs/adr) — some ideas may already be planned or decided against.
 
   - type: textarea
     id: problem

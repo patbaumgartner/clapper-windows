@@ -9,8 +9,8 @@ built substantially with coding agents — and that shapes how we work here.
    behavior without a test (or a clear reason one is impossible) will be asked to add one.
 2. **Small, honest changes.** One concern per PR. Honest commit messages. No drive-by rewrites.
 3. **The core stays platform-independent.** `Clapper.Core`, `Clapper.Mcp` and `Clapper.Cli` target plain
-   `net10.0` and must keep building and passing tests on Linux, macOS and Windows. Windows-only code lives in
-   `Clapper.App` behind interfaces. See [ADR-0009](docs/adr/0009-verification-strategy.md).
+   `net10.0` and must keep building and passing tests on Linux, macOS and Windows. The few Windows calls that recording needs sit in
+   `Clapper.Core/Recording` behind a check for the operating system. See [ADR-0009](docs/adr/0009-verification-strategy.md).
 4. **Nothing applies without the user.** The proposal-and-approval model (ADR-0007) is a product promise, not an
    implementation detail. Do not add tools or flags that bypass review except the explicit `autoApprove` path.
 5. **Privacy is structural.** No new network calls, no telemetry, no cloud. If a feature seems to need the
@@ -25,8 +25,23 @@ dotnet build Clapper.slnx
 dotnet test Clapper.slnx
 ```
 
-Requirements: [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). For the export/demo tests:
-[ffmpeg](https://ffmpeg.org/download.html) on PATH (the tests skip gracefully without it).
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and [ffmpeg](docs/getting-started.md#1-install). Without ffmpeg the tests that render
+and record are skipped, and those are the ones that matter most.
+
+The app runs on Windows only. From WSL, build and test the rest there, then copy the folder to a Windows drive and run `dotnet run --project src/Clapper.App`
+with the Windows SDK. Two variables help: `CLAPPER_ROOT` points to a throw-away project folder, `CLAPPER_THEME=dark` or `light` forces a theme.
+
+The shell hooks and the VS Code extension have their own tests:
+
+```
+bash tools/shell/tests/test-bash.sh
+bash tools/shell/tests/test-zsh.sh
+pwsh tools/shell/tests/test-powershell.ps1
+npm test --prefix tools/vscode-clapper-extension
+```
+
+The secret masking rules exist twice, in `SecretMasker.cs` and in `tools/shell`. Change both.
+The icon is drawn by [assets/icon/build.py](assets/icon/build.py); do not edit the pictures.
 
 ## Before you open a PR
 
@@ -51,6 +66,13 @@ Requirements: [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). 
 - Imperative mood, scoped: `core: …`, `mcp: …`, `cli: …`, `docs: …`, `app: …`, `ci: …`.
 - Reference what changed and why; paste test output when you fixed a bug.
 - One logical change per PR. If it needs two PRs, send two PRs.
+
+## Releasing
+
+1. Set `<Version>` in `Directory.Build.props` and in `tools/vscode-clapper-extension/package.json`.
+2. Move the entries under *Unreleased* in the [changelog](CHANGELOG.md) to a section for the version.
+3. Merge to `main` and wait for CI. It publishes the [snapshot](https://github.com/patbaumgartner/clapper-windows/releases/tag/snapshot), built exactly like a release. Try it.
+4. Push the tag: `git tag v0.3.0 && git push origin v0.3.0`. The [release workflow](.github/workflows/release.yml) does the rest and stops if version or changelog do not match.
 
 ## Reporting bugs / requesting features
 
