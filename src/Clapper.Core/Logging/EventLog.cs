@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Clapper.Core.Domain;
 
 namespace Clapper.Core.Logging;
@@ -31,7 +32,9 @@ public sealed class EventLogWriter
         var line = masked.ToJsonLine();
         lock (_gate)
         {
-            File.AppendAllText(_path, line + Environment.NewLine, new System.Text.UTF8Encoding(false));
+            // Shared append: the app, the CLI and an agent may log into the same take at once.
+            using var stream = new FileStream(_path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+            stream.Write(new UTF8Encoding(false).GetBytes(line + "\n"));
         }
     }
 
@@ -68,14 +71,19 @@ public static class EventLogReader
                 continue;
             }
 
-            var record = EventRecord.FromJsonLine(line);
-            if (record is not null)
+            try
             {
-                records.Add(record);
+                if (EventRecord.FromJsonLine(line) is { } record)
+                {
+                    records.Add(record);
+                }
+            }
+            catch (JsonException)
+            {
+                // A half-written line after a crash; the rest of the log is still good.
             }
         }
 
-        records.Sort((a, b) => a.T.CompareTo(b.T)); // stable: equal times keep append order
-        return records;
+        return [.. records.OrderBy(r => r.T)]; // stable: equal times keep append order
     }
 }

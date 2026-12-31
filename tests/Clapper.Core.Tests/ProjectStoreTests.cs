@@ -208,21 +208,102 @@ public class ProjectStoreTests : IDisposable
         Assert.Equal(takeB.Id, plan[2].TakeId);
     }
 
+    private static EditProposal Proposal(string id, string takeId, double start, double end) =>
+        new() { Id = id, TakeId = takeId, Kind = EditKind.Cut, Start = start, End = end };
+
     [Fact]
-    public void ReplaceProposals_clears_old_proposals_for_the_take()
+    public void A_new_rough_cut_replaces_only_its_own_waiting_proposals()
     {
         var project = _store.CreateProject("Replace");
         var take = _store.CreateTake(project.Id, "Take");
+        _store.ReplaceProposals(project.Id, take.Id, [Proposal("", take.Id, 0, 1), Proposal("", take.Id, 2, 3), Proposal("", take.Id, 4, 5)]);
+        _store.SaveProposal(project.Id, Proposal("agent-1", take.Id, 8, 9));
+        _store.SetProposalStatus(project.Id, "rc-001", EditStatus.Accepted);
+        _store.SetProposalStatus(project.Id, "rc-002", EditStatus.Rejected);
 
-        _store.SaveProposal(project.Id, new EditProposal { Id = "old-1", TakeId = take.Id, Kind = EditKind.Cut, Start = 0, End = 1 });
-        _store.SaveProposal(project.Id, new EditProposal { Id = "old-2", TakeId = take.Id, Kind = EditKind.Cut, Start = 2, End = 3 });
+        var saved = _store.ReplaceProposals(project.Id, take.Id,
+            [Proposal("", take.Id, 0, 1), Proposal("", take.Id, 2, 3), Proposal("", take.Id, 6, 7)]);
 
-        var replacement = new EditProposal { Id = "new-1", TakeId = take.Id, Kind = EditKind.SpeedUp, Start = 0, End = 5, Speed = 4 };
-        _store.ReplaceProposals(project.Id, take.Id, [replacement]);
+        // The two decided edits are not proposed again, and their verdicts survive.
+        Assert.Equal((6.0, 7.0), (Assert.Single(saved).Start, saved[0].End));
+        Assert.Equal(EditStatus.Accepted, _store.LoadProposal(project.Id, "rc-001")!.Status);
+        Assert.Equal(EditStatus.Rejected, _store.LoadProposal(project.Id, "rc-002")!.Status);
+        Assert.NotNull(_store.LoadProposal(project.Id, "agent-1"));
+        Assert.Equal("rc-001", Assert.Single(_store.LoadPlan(project.Id)).Id);
+        Assert.Equal(4, _store.ListProposals(project.Id).Count);
+    }
 
-        var proposals = _store.ListProposals(project.Id);
-        Assert.Single(proposals);
-        Assert.Equal("new-1", proposals[0].Id);
+    [Fact]
+    public void Rough_cuts_of_two_takes_do_not_overwrite_each_other()
+    {
+        var project = _store.CreateProject("Two takes");
+        var first = _store.CreateTake(project.Id, "First");
+        var second = _store.CreateTake(project.Id, "Second");
+        _store.ReplaceProposals(project.Id, first.Id, [Proposal("", first.Id, 0, 1)]);
+        _store.SetProposalStatus(project.Id, "rc-001", EditStatus.Accepted);
+
+        _store.ReplaceProposals(project.Id, second.Id, [Proposal("", second.Id, 0, 1)]);
+
+        Assert.Equal([first.Id, second.Id], _store.ListProposals(project.Id).Select(p => p.TakeId));
+        Assert.Equal(first.Id, Assert.Single(_store.LoadPlan(project.Id)).TakeId);
+    }
+
+    [Theory]
+    [InlineData("..")]
+    [InlineData("../../etc")]
+    [InlineData(@"..\..\Windows")]
+    [InlineData("C:evil")]
+    [InlineData("")]
+    public void Ids_that_point_outside_the_store_are_refused(string id)
+    {
+        var project = _store.CreateProject("Safe");
+
+        Assert.Throws<ArgumentException>(() => _store.LoadProject(id));
+        Assert.Throws<ArgumentException>(() => _store.DeleteProject(id));
+        Assert.Throws<ArgumentException>(() => _store.DeleteTake(project.Id, id));
+        Assert.Throws<ArgumentException>(() => _store.LoadProposal(project.Id, id));
+    }
+
+    [Fact]
+    public void One_damaged_file_does_not_hide_the_others()
+    {
+        var project = _store.CreateProject("Damaged");
+        var broken = _store.CreateTake(project.Id, "Broken");
+        var fine = _store.CreateTake(project.Id, "Fine");
+        File.WriteAllText(_store.TakeMetaPath(project.Id, broken.Id), "{ half a fi");
+        _store.OpenEventLog(project.Id, fine.Id).Append(new EventRecord { T = 1, Kind = EventKind.Note, Text = "kept" });
+        File.AppendAllText(_store.EventsPath(project.Id, fine.Id), "{\"t\":2,\"kind\":\"no");
+
+        Assert.Equal(fine.Id, Assert.Single(_store.ListTakes(project.Id)).Id);
+        Assert.Equal("kept", Assert.Single(_store.LoadEvents(project.Id, fine.Id)).Text);
+    }
+
+    [Fact]
+    public void Deleting_a_take_takes_its_accepted_edits_out_of_the_plan()
+    {
+        var project = _store.CreateProject("Delete");
+        var take = _store.CreateTake(project.Id, "Take");
+        _store.SaveProposal(project.Id, Proposal("edit-1", take.Id, 0, 1));
+        _store.SetProposalStatus(project.Id, "edit-1", EditStatus.Accepted);
+
+        _store.DeleteTake(project.Id, take.Id);
+
+        Assert.Empty(_store.LoadPlan(project.Id));
+        Assert.False(Directory.Exists(_store.TakeDirectory(project.Id, take.Id)));
+    }
+
+    [Fact]
+    public void Aligning_the_start_moves_wall_clock_events_and_leaves_manual_ones()
+    {
+        var project = _store.CreateProject("Align");
+        var take = _store.CreateTake(project.Id, "Take");
+        var log = _store.OpenEventLog(project.Id, take.Id);
+        log.Append(new EventRecord { T = 5, At = take.StartedAt.AddSeconds(5), Kind = EventKind.Command, Command = "make" });
+        log.Append(new EventRecord { T = 9, Kind = EventKind.Note, Text = "by hand" });
+
+        _store.AlignStart(project.Id, take, take.StartedAt.AddSeconds(1.5));
+
+        Assert.Equal([3.5, 9], _store.LoadEvents(project.Id, take.Id).Select(e => e.T));
     }
 
     [Fact]
