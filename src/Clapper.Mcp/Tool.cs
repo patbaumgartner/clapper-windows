@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Clapper.Mcp;
@@ -24,8 +26,26 @@ public sealed record Tool(
 /// <summary>Result of running one tool.</summary>
 /// <param name="Text">Text returned to the agent.</param>
 /// <param name="IsError">True when the tool failed; the agent sees the text as an error.</param>
-public readonly record struct ToolOutcome(string Text, bool IsError = false)
+/// <param name="ImagePath">PNG to show the agent along with the text.</param>
+public readonly record struct ToolOutcome(string Text, bool IsError = false, string? ImagePath = null)
 {
+    /// <summary>The MCP content blocks of this result.</summary>
+    public JsonArray ToContent()
+    {
+        var content = new JsonArray { new JsonObject { ["type"] = "text", ["text"] = Text } };
+        if (ImagePath is not null)
+        {
+            content.Add(new JsonObject
+            {
+                ["type"] = "image",
+                ["mimeType"] = "image/png",
+                ["data"] = Convert.ToBase64String(File.ReadAllBytes(ImagePath)),
+            });
+        }
+
+        return content;
+    }
+
     public static ToolOutcome Ok(string text) => new(text);
 
     public static ToolOutcome Fail(string message) => new(message, IsError: true);
@@ -36,43 +56,67 @@ public static class ToolArgs
 {
     public static string GetString(JsonNode? args, string name)
     {
-        var value = args?[name]?.GetValue<string>();
-        return value ?? throw new ToolParameterException($"Missing required argument '{name}'.");
+        return GetStringOrNull(args, name) ?? throw new ToolParameterException($"Missing required argument '{name}'.");
     }
 
-    public static string? GetStringOrNull(JsonNode? args, string name) => args?[name]?.GetValue<string>();
-
-    public static double GetDouble(JsonNode? args, string name)
+    /// <summary>A text argument. Agents often send numbers and booleans for text; those are accepted as written.</summary>
+    public static string? GetStringOrNull(JsonNode? args, string name) => args?[name] switch
     {
-        var node = args?[name];
-        if (node is null)
+        null => null,
+        JsonValue value when value.GetValueKind() == JsonValueKind.String => value.GetValue<string>(),
+        JsonValue value => value.ToJsonString(),
+        _ => throw new ToolParameterException($"Argument '{name}' must be text."),
+    };
+
+    /// <summary>A yes/no argument; accepts true and "true".</summary>
+    public static bool GetFlag(JsonNode? args, string name) =>
+        string.Equals(GetStringOrNull(args, name), "true", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>An argument with a fixed set of values.</summary>
+    public static T GetChoice<T>(JsonNode? args, string name, T fallback) where T : struct, Enum
+    {
+        var text = GetStringOrNull(args, name);
+        if (text is null)
         {
-            throw new ToolParameterException($"Missing required argument '{name}'.");
+            return fallback;
         }
 
-        return node.GetValue<double>();
+        return Enum.TryParse<T>(text, ignoreCase: true, out var choice) && Enum.IsDefined(choice)
+            ? choice
+            : throw new ToolParameterException($"'{name}' is one of: {string.Join(", ", Enum.GetNames<T>().Select(JsonNamingPolicy.CamelCase.ConvertName))}.");
     }
 
+    public static double GetDouble(JsonNode? args, string name) =>
+        GetDoubleOrNull(args, name) ?? throw new ToolParameterException($"Missing required argument '{name}'.");
+
+    /// <summary>A number argument; accepts 12.5 and "12.5".</summary>
     public static double? GetDoubleOrNull(JsonNode? args, string name)
     {
-        var node = args?[name];
-        return node is null || node.GetValueKind() == System.Text.Json.JsonValueKind.Null ? null : node.GetValue<double>();
-    }
+        var text = GetStringOrNull(args, name);
+        if (text is null or "null")
+        {
+            return null;
+        }
 
-    public static int GetInt(JsonNode? args, string name, int fallback)
-    {
-        var node = args?[name];
-        return node is null || node.GetValueKind() == System.Text.Json.JsonValueKind.Null ? fallback : node.GetValue<int>();
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)
+            ? number
+            : throw new ToolParameterException($"Argument '{name}' must be a number.");
     }
 
     /// <summary>Builds the small JSON Schema object for a string property.</summary>
-    public static JsonObject StringProperty(string description, bool required = false) => new()
+    public static JsonObject StringProperty(string description) => new()
     {
         ["type"] = "string",
         ["description"] = description,
     };
 
-    public static JsonObject NumberProperty(string description, bool required = false) => new()
+    public static JsonObject FlagProperty(string description) => new()
+    {
+        ["type"] = "boolean",
+        ["description"] = description,
+    };
+
+    public static JsonObject NumberProperty(string description) => new()
     {
         ["type"] = "number",
         ["description"] = description,

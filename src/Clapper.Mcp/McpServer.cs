@@ -18,12 +18,11 @@ public sealed class McpServer
 
     private readonly IReadOnlyList<Tool> _tools;
     private readonly string _serverVersion;
-    private string? _initializedProtocolVersion;
 
     public McpServer(ProjectStore store, FfmpegExporter? exporter = null, string? serverVersion = null)
     {
         _tools = ClapperTools.BuildAll(store, exporter ?? new FfmpegExporter(new Clapper.Core.Runtime.ProcessRunner()));
-        _serverVersion = serverVersion ?? typeof(McpServer).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
+        _serverVersion = serverVersion ?? typeof(McpServer).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
     }
 
     /// <summary>
@@ -69,7 +68,7 @@ public sealed class McpServer
     /// <summary>Runs the server over the given streams until end of input or cancellation.</summary>
     public async Task RunAsync(Stream input, Stream output, CancellationToken cancellationToken = default)
     {
-        using var reader = new StreamReader(input);
+        using var reader = new StreamReader(input, new System.Text.UTF8Encoding(false));
         var utf8 = new System.Text.UTF8Encoding(false);
 
         await foreach (var line in ReadLinesAsync(reader, cancellationToken))
@@ -104,7 +103,6 @@ public sealed class McpServer
         var version = requested is not null && SupportedVersions.Contains(requested)
             ? requested
             : LatestProtocolVersion;
-        _initializedProtocolVersion = version;
 
         var result = new JsonObject
         {
@@ -155,17 +153,14 @@ public sealed class McpServer
             {
                 outcome = tool.Handler(arguments);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not ToolParameterException)
             {
                 outcome = ToolOutcome.Fail($"Tool '{name}' failed: {ex.Message}");
             }
 
             result = new JsonObject
             {
-                ["content"] = new JsonArray
-                {
-                    new JsonObject { ["type"] = "text", ["text"] = outcome.Text },
-                },
+                ["content"] = outcome.ToContent(),
                 ["isError"] = outcome.IsError,
             };
         }
@@ -175,10 +170,7 @@ public sealed class McpServer
             // not a protocol failure, so the agent can read the message and fix its call.
             result = new JsonObject
             {
-                ["content"] = new JsonArray
-                {
-                    new JsonObject { ["type"] = "text", ["text"] = ex.Message },
-                },
+                ["content"] = ToolOutcome.Fail(ex.Message).ToContent(),
                 ["isError"] = true,
             };
         }
