@@ -405,4 +405,40 @@ public class RoughCutEngineTests
 
         Assert.DoesNotContain(RoughCutEngine.Propose("take-1", new Transcript(), events, 60), p => p.Kind == EditKind.Zoom);
     }
+
+    /// <summary>One word every 0.4 seconds.</summary>
+    private static IEnumerable<TranscriptWord> Spoken(double start, string sentence) => sentence.Split(' ')
+        .Select((word, index) => new TranscriptWord { Text = word, Start = start + index * 0.4, End = start + index * 0.4 + 0.4 });
+
+    [Fact]
+    public void A_restart_is_found_inside_one_whisper_segment_and_despite_the_period()
+    {
+        TranscriptWord[] words =
+        [
+            .. Spoken(0, "So today we write."),
+            .. Spoken(2, "So today we write a service."),
+        ];
+        var transcript = new Transcript
+        {
+            Words = [.. words],
+            Segments = [new TranscriptSegment { Start = 0, End = 4.4, Text = string.Join(' ', words.Select(w => w.Text)) }],
+        };
+
+        var cut = Assert.Single(RoughCutEngine.Propose("take-1", transcript, [], 4.4));
+
+        Assert.StartsWith("restart", cut.Reason);
+        Assert.Equal((0, 1.6), (cut.Start, cut.End));
+    }
+
+    [Fact]
+    public void Two_finished_sentences_that_begin_alike_are_both_kept()
+    {
+        TranscriptWord[] words =
+        [
+            .. Spoken(0, "Now we run tests."),
+            .. Spoken(2, "Now we run the whole application."),
+        ];
+
+        Assert.Empty(RoughCutEngine.Propose("take-1", new Transcript { Words = [.. words] }, [], 4.4));
+    }
 }

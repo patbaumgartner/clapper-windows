@@ -23,7 +23,7 @@ public static class Doctor
         Check("screen recording", required: false, () => DescribeScreen(options));
         Check("microphone and camera", required: false, DescribeDevices);
         Check("whisper.cpp (captions, filler words)", required: false, () => ToolLocator.Whisper
-            ?? throw new InvalidOperationException("not found; get it from https://github.com/ggml-org/whisper.cpp/releases"));
+            ?? throw new InvalidOperationException($"not found. {ToolLocator.WhisperInstallHint}"));
         Check("whisper model", required: false, () => TranscriptionService.FindModel());
         Check("shell and editor events", required: false, () => File.Exists(ProjectStore.StagingFilePath)
             ? ProjectStore.StagingFilePath

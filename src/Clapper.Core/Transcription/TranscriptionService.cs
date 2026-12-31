@@ -44,14 +44,15 @@ public sealed class TranscriptionService(IProcessRunner runner, string? ffmpegPa
 
         var videoPath = ExportService.ResolveVideoPath(store, project, take);
         var whisper = options.WhisperPath ?? ToolLocator.Whisper ?? throw new InvalidOperationException(
-            "whisper.cpp was not found. Download it from https://github.com/ggml-org/whisper.cpp/releases and put whisper-cli on PATH.");
+            $"whisper.cpp was not found. {ToolLocator.WhisperInstallHint}");
         var model = options.ModelPath ?? FindModel(options.Model);
 
         var workFile = Path.Combine(Path.GetTempPath(), $"clapper-whisper-{Guid.NewGuid():N}");
         try
         {
-            // whisper listens to 16 kHz mono.
-            RunOrExplain(_ffmpeg, ["-y", "-v", "error", "-i", videoPath, "-vn", "-ac", "1", "-ar", "16000", workFile + ".wav"],
+            // whisper listens to 16 kHz mono. The same pass reports the silences.
+            var extracted = RunOrExplain(_ffmpeg,
+                ["-y", "-hide_banner", "-nostats", "-i", videoPath, "-vn", "-ac", "1", "-ar", "16000", "-af", SpeechAligner.SilenceFilter, workFile + ".wav"],
                 "The audio could not be extracted", cancellationToken);
 
             // -ojf writes a time for every token; that is where word timings come from.
@@ -59,6 +60,7 @@ public sealed class TranscriptionService(IProcessRunner runner, string? ffmpegPa
                 "whisper failed", cancellationToken);
 
             var transcript = WhisperTranscriptParser.Parse(File.ReadAllText(workFile + ".json"), options.Language);
+            transcript.Words = SpeechAligner.Align(transcript.Words, SpeechAligner.ParseSilences(extracted.StdErr));
             store.SaveTranscript(projectId, takeId, transcript);
             take.Status = TakeStatus.Transcribed;
             store.SaveTake(projectId, take);
@@ -92,7 +94,7 @@ public sealed class TranscriptionService(IProcessRunner runner, string? ffmpegPa
             + $"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin, into {ModelDirectory}");
     }
 
-    private void RunOrExplain(string fileName, IEnumerable<string> arguments, string problem, CancellationToken cancellationToken)
+    private ProcessResult RunOrExplain(string fileName, IEnumerable<string> arguments, string problem, CancellationToken cancellationToken)
     {
         var result = runner.Run(fileName, arguments, timeout: TimeSpan.FromHours(6), cancellationToken: cancellationToken);
         if (!result.Success)
@@ -100,5 +102,7 @@ public sealed class TranscriptionService(IProcessRunner runner, string? ffmpegPa
             var lines = result.StdErr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             throw new InvalidOperationException($"{problem} (exit {result.ExitCode}): {string.Join(' ', lines.TakeLast(3))}");
         }
+
+        return result;
     }
 }
