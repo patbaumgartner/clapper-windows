@@ -10,7 +10,7 @@ those edits with a reason, and the user's own AI agent can help. On Windows ther
 
 ## Decision
 
-1. **Windows-first.** Windows 10/11 x64 is the target platform. The core stays platform-independent so the domain
+1. **Windows-first.** Windows 10/11 on x64 and ARM64 is the target platform. The core stays platform-independent so the domain
    logic is testable everywhere, but no effort is spent making the *app* run on macOS/Linux.
 2. **Free and open source, full stop.** No subscriptions, no license keys, no watermarks, no "free tier with a mark".
    Everything commercial tools charge for is simply free here. This is a feature, not a compromise: it removes an entire class

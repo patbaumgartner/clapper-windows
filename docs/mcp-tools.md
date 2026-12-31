@@ -1,113 +1,64 @@
-# MCP tools reference
+# MCP tools
 
-`clapper mcp` serves these 20 tools over MCP stdio. All tools work on the same plain-file store the CLI and the
-app use — one source of truth. Errors come back as readable `isError` results, not protocol failures.
+`clapper mcp` serves these 24 tools over standard input and output. They work on the same files as the app and the command line.
 
-Conventions:
+- **Times** are seconds from the start of the take. Numbers may be sent as numbers or as text.
+- **Regions** (`x`, `y`, `width`, `height`) are fractions of the frame from 0 to 1. A region that sticks out of the frame is refused.
+- `takeId` may be left out when the project has one take.
+- Mistakes come back as readable results with `isError: true`, so an agent can correct itself.
 
-- **Times** are seconds from the start of the take.
-- **Regions** (`x`, `y`, `width`, `height`) are normalized to `[0,1]` of the frame.
-- `takeId` may be omitted when the project has exactly one take.
+## Read
 
----
+| Tool | Arguments | Returns |
+|---|---|---|
+| `list_projects` | | Id, name and number of takes |
+| `get_project` | `projectId` | Takes with length, size and state, plus totals |
+| `get_transcript` | `projectId`, `takeId?` | Words with start and end |
+| `get_event_log` | `projectId`, `takeId?`, `kind?`, `since?`, `until?` | What happened, one line per event, secrets masked |
+| `get_frame` | `projectId`, `takeId?`, `time`, `outputPath?` | One frame as an image, also saved as PNG |
+| `get_captions` | `projectId`, `takeId?` | Captions (SubRip) in the time of the finished video |
+| `list_proposals` | `projectId`, `status?` | Suggested edits: `proposed`, `accepted` or `rejected` |
+| `get_stats` | `projectId` | Recorded time, number of suggestions, time saved |
+| `list_export_profiles` | | `youtube`, `shorts`, `linkedin`, `x`, `gif` with their sizes |
 
-## Reading
+## Suggest
 
-### `list_projects`
-Lists every project: id, name, take count, updated time.
+Every suggestion carries a `reason` that the user reads next to it.
 
-### `get_project`
-`{ projectId }` → project details: takes (id, title, duration, status, hasVideo, resolution) plus headline stats.
+| Tool | Arguments | What it suggests |
+|---|---|---|
+| `rough_cut` | `projectId`, `takeId?`, `autoApprove?` | The built-in first pass. `autoApprove` accepts everything; only for users who asked for that |
+| `propose_cut` | `projectId`, `takeId`, `start`, `end`, `reason` | Removing a part |
+| `propose_speed_up` | …, `speed?` | Playing a part faster, 4x by default. Right for builds and test runs |
+| `propose_zoom` | …, `x`, `y`, `width`, `height` | Moving the picture onto a region and back |
+| `propose_blur` | …, `x`, `y`, `width`, `height` | Hiding a region. Several at once are fine |
+| `propose_title` | `projectId`, `takeId`, `start`, `end`, `text`, `reason?` | A line of text at the bottom |
+| `propose_chapter` | `projectId`, `takeId`, `at`, `title` | A chapter |
 
-### `get_transcript`
-`{ projectId, takeId? }` → word-timed transcript: `{ language, hasWordTimings, words: [{ start, end, text }] }`.
+## Decide, after the user agreed
 
-### `get_event_log`
-`{ projectId, takeId?, kind?, since?, until? }` → what happened, one line per event. `kind` filters to
-`command | focus | typing | click | marker | note`. Secrets are already masked.
+| Tool | Arguments |
+|---|---|
+| `accept_proposal` | `projectId`, `proposalId` |
+| `reject_proposal` | `projectId`, `proposalId` |
 
-### `list_proposals`
-`{ projectId, status? }` → edit proposals (`proposed | accepted | rejected`), newest first.
+## Record what happened
 
-### `get_stats`
-`{ projectId }` → recorded seconds, proposal counts, cut seconds, speed-up savings, estimated saved time.
+| Tool | Arguments | |
+|---|---|---|
+| `log_event` | `projectId`, `takeId?`, `kind`, and the [fields of that kind](event-log.md#fields) | Without `time` it happens now |
+| `flag_retake` | `projectId`, `takeId`, `time`, `phase` | `phase` is `start` or `end` |
 
-### `list_export_profiles`
-→ `youtube` (1920×1080), `shorts` (1080×1920), `linkedin` (1920×1080), `x` (1280×720).
+## Projects and files
 
-### `get_frame`
-`{ projectId, takeId?, time, outputPath? }` → extracts one PNG frame at `time` so you can *see* the screen before
-proposing a zoom or blur. Requires a recorded video + ffmpeg.
+| Tool | Arguments | |
+|---|---|---|
+| `create_project` | `name` | |
+| `import_video` | `projectId`, `videoPath`, `title?`, `cameraPath?` | Copies the file; the original stays |
+| `transcribe` | `projectId`, `takeId?`, `language?` | Runs whisper.cpp on this machine. Takes minutes for a long take |
+| `export_video` | `projectId`, `takeId?`, `profile?` or `profiles?`, `captions?`, `camera?`, `background?`, `cleanVoice?`, `outputPath?` | Renders the accepted edits |
 
----
+`captions` is `off`, `srt`, `vtt` or `burn`. `camera` is `bottomRight`, `bottomLeft`, `topRight`, `topLeft` or `off`. `background` is `solid` or `blur`.
+`outputPath` must end in the format of the profile, so a wrong path cannot replace another file.
 
-## Proposing
-
-### `rough_cut`
-`{ projectId, takeId?, autoApprove? }` → runs the built-in first pass over the take: filler words, pauses, dead
-air, doubled words, restarts, and build/test speed-ups. Creates proposals. `autoApprove: "true"` accepts them all
-— only when the user explicitly asked for no review.
-
-### `propose_cut`
-`{ projectId, takeId, start, end, reason }` → proposes removing a range.
-
-### `propose_speed_up`
-`{ projectId, takeId, start, end, speed?, reason }` → proposes playing a range faster (default 4x). The right
-move for builds and test runs.
-
-### `propose_zoom`
-`{ projectId, takeId, start, end, x, y, width, height, reason }` → proposes zooming into a frame region (e.g.
-onto the line being typed).
-
-### `propose_blur`
-`{ projectId, takeId, start, end, x, y, width, height, reason }` → proposes blurring a region (e.g. a visible
-API key).
-
-### `propose_chapter`
-`{ projectId, takeId, at, title }` → proposes a chapter marker. Point chapters (`at` alone) become a chapter
-with its title embedded in exports and shown as YouTube-ready text.
-
-### `propose_title`
-`{ projectId, takeId, start, end, text }` → proposes a lower-third title over a range (intro card, name
-overlay, step label).
-
-### `flag_retake`
-`{ projectId, takeId, time, phase }` → marks `start` or `end` of a retake the user flagged. A start/end pair
-becomes a cut proposal on the next `rough_cut`.
-
----
-
-## Disposing (after the user agrees)
-
-### `accept_proposal`
-`{ projectId, proposalId }` → accepts a proposal into the render plan.
-
-### `reject_proposal`
-`{ projectId, proposalId }` → rejects a proposal; kept for audit, never rendered.
-
----
-
-## Rendering
-
-### `export_video`
-`{ projectId, takeId?, profile?, outputPath? }` → compiles the accepted plan and renders it with ffmpeg.
-Requires a recorded take and ffmpeg on PATH. `profile` defaults to `youtube`.
-
----
-
-## Logging (agents can write too)
-
-### `log_event`
-`{ projectId, takeId, kind, command?, exitCode?, app?, window?, note?, ... }` → records what happened during a
-recording, exactly like the CLI and the shell hook do: `command` (with exit code and duration), `focus`,
-`marker`, `note` and more. Free text is secret-masked before disk. Use this so your edits are reasoned about
-from real events — the same data the rough cut uses.
-
----
-
-## Design rules
-
-1. **Agents propose; users dispose.** No tool applies a cut directly. `accept_proposal` exists for the explicit
-   "I reviewed it, accept it" case.
-2. **Every proposal carries a reason** in plain language for the review screen.
-3. **The log the agent reads is the masked log.** Secrets never reach the agent through Clapper.
+There is no tool that deletes anything, on purpose.

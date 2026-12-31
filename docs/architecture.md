@@ -1,115 +1,59 @@
 # Architecture
 
 ```
-┌────────────────────────────────────────────────────────────────────┐
-│                          User surfaces                             │
-│                                                                    │
-│   Clapper.Cli (clapper)              Clapper.App (WPF, in dev)     │
-│   new · list · info · demo ·         capture · preflight ·         │
-│   rough-cut · export · transcribe ·  review UI · brand kits ·      │
-│   log · mcp                          courses · remixes             │
-├────────────────────────────────────────────────────────────────────┤
-│                        Clapper.Mcp                                 │
-│            MCP stdio server · 20 tools · JSON-RPC 2.0              │
-├────────────────────────────────────────────────────────────────────┤
-│                       Clapper.Core                                 │
-│              (net10.0 — runs and is tested everywhere)             │
-│                                                                    │
-│  Domain            Project, TakeMeta, Transcript, EventRecord,     │
-│                    EditProposal, BrandKit, ExportProfile           │
-│  Logging           EventLogWriter/Reader, SecretMasker             │
-│  Editing           RoughCutEngine, TimelineCompiler                │
-│  Export            FfmpegCommandBuilder, FfmpegExporter,           │
-│                    IProcessRunner                                  │
-│  Transcription     WhisperTranscriptParser                         │
-│  Storage           ProjectStore (files only, atomic writes)        │
-│  Stats             ProjectStats                                    │
-└────────────────────────────────────────────────────────────────────┘
+  Clapper.App            Clapper.Cli            your agent
+  WPF desktop app        clapper                    │ MCP over stdio
+      │                      │                 Clapper.Mcp
+      └──────────────────────┴──────────┬───────────┘
+                                   Clapper.Core
+              Recording · Transcription · Editing · Export · Storage
+                                        │
+                        ffmpeg · ffprobe · whisper.cpp
 ```
 
-## The one rule that shapes everything
+All three surfaces are thin. What one can do, the others do in the same way, because the work happens in `Clapper.Core`.
+Core, MCP and CLI are plain `net10.0` without third-party packages and run on Windows, Linux and macOS. The app needs Windows.
 
-**The core has zero platform dependencies.** Everything Windows-specific (capture, WPF, WinRT) sits above the
-core and talks to it through plain interfaces. Why:
-
-1. All 100 tests run on any OS — an agent (or human) on any machine can prove its work.
-2. CI verifies the Windows build on `windows-latest` without needing the core to know Windows exists.
-3. The domain stays honest: if logic needs `System.Windows`, it is in the wrong place.
-
-## How data flows
-
-### Recording (the app and `clapper record`)
-```
-Windows.Graphics.Capture / WASAPI / MediaCapture
-        → recorder state machine (preflight → recording → chunking → finalize)
-        → take folder: video.mp4 (+ camera file), events.jsonl
-```
-The recorder writes 15-minute chunks so a crash leaves a usable file; finalize remuxes to MP4.
-(ADR-0012.)
-
-### Event logging
-```
-shell hook / editor extension / clapper log / MCP flag_retake
-        → EventLogWriter  ── SecretMasker.MaskEvent ──►  events.jsonl (append-only)
-```
-(ADR-0005.)
-
-### Transcription
-```
-video.mp4 → ffmpeg (16 kHz mono wav) → whisper-cli → JSON
-          → WhisperTranscriptParser → transcript.json (words + segments)
-```
-(ADR-0011.)
-
-### Editing
-```
-transcript.json + events.jsonl
-        → RoughCutEngine (pure function)      → EditProposal[] (status: Proposed)
-        → agent tools (propose_*)             → EditProposal[] (status: Proposed)
-        → user accepts/rejects                → plan.json (Accepted only)
-        → TimelineCompiler (interval math)    → RenderSegment[]
-        → FfmpegCommandBuilder                → ffmpeg arguments
-        → FfmpegExporter (IProcessRunner)     → exports/*.mp4
-```
-Every arrow is a pure function or a file operation; every step is tested. (ADR-0007, ADR-0008.)
-
-## Project layout
+## From recording to video
 
 ```
-src/
-  Clapper.Core/        domain + engines + storage (net10.0, no dependencies)
-  Clapper.Mcp/         MCP server (net10.0, depends on Core)
-  Clapper.Cli/         clapper executable (net10.0, depends on Core + Mcp)
-  Clapper.App/         WPF desktop app (net10.0-windows, depends on Core)
-tests/
-  Clapper.Core.Tests/  domain, engines, store, masker, whisper parser (112 tests)
-  Clapper.Mcp.Tests/   protocol + tool behavior (22 tests)
-  Clapper.Cli.Tests/   CLI + full-pipeline end-to-end with real ffmpeg (17 tests)
-docs/
-  adr/                 architecture decision records
-  use-cases.md         what works, proven by which test
-  agent-guide.md       connecting Claude Code / Codex / Cursor
-  getting-started.md   install, build, first recording
-  privacy.md           the local-first promise in detail
-  event-log.md         event format reference
-  mcp-tools.md         tool reference for agent authors
-tools/
-  shell/               PowerShell event-log hook
+screen, mic, camera ──► ffmpeg ──► chunks ──► video.mp4, camera.mp4
+clicks, keys, windows ─► ActivityLogger ─┐
+shell, editor ─► staging ─► EventIngest ─┴─► SecretMasker ──► events.jsonl
+video.mp4 ──► whisper.cpp ──► SpeechAligner ──► transcript.json
+
+transcript + events ──► RoughCutEngine ──► proposals ──► you ──► plan.json
+plan.json ──► TimelineCompiler ──► RenderSegment[] ──► FfmpegCommandBuilder ──► ffmpeg ──► exports/
+                                        └──────────► the preview in the app
 ```
 
-## Key types
+The preview and the export start from the same `RenderSegment` list and the same zoom formula (`ZoomWindow`), so what you see is what you get.
 
-| Type | Responsibility |
+## Where to look
+
+| Part | Job |
 |---|---|
-| `ProjectStore` | All file I/O: projects, takes, transcripts, events, proposals, plan, brand kits. Atomic writes, unique ids. |
-| `RoughCutEngine.Propose` | Pure function: transcript + events + duration → proposals. Never applies anything. |
-| `TimelineCompiler.Compile` | Pure function: accepted edits → atomic `RenderSegment` list. |
-| `FfmpegCommandBuilder.BuildExportArguments` | Pure function: segments + profile → ffmpeg argv. |
-| `FfmpegExporter` | Thin: probe, ensure output dir, run ffmpeg via `IProcessRunner`. |
-| `SecretMasker` | Pure function: text → text with secrets redacted. The only place masking happens. |
-| `McpServer` | JSON-RPC dispatch; tools are data (`Tool` records), not reflection magic. |
+| `Storage/ProjectStore` | All files of a project. Atomic writes, checked ids, tolerant reads. `plan.json` is always derived from the proposals |
+| `Storage/EventIngest`, `TakeImporter` | Events from outside; videos from outside |
+| `Recording/RecordingService` | A recording from start to saved take, and recovery after a crash |
+| `Recording/CaptureProbe`, `RecordingCommandBuilder` | Finds the fastest way to read the screen; builds the ffmpeg command |
+| `Recording/ActivityLogger` | Front window, key counts, clicks (Windows) |
+| `Transcription/*` | Runs whisper, reads its output, corrects word times against the real silences |
+| `Editing/RoughCutEngine` | Transcript and events in, suggestions out. A pure function |
+| `Editing/TimelineCompiler` | Accepted edits in, segments out. A pure function |
+| `Export/FfmpegCommandBuilder`, `CaptionBuilder` | Segments in, ffmpeg arguments and captions out. Pure functions |
+| `Export/FfmpegExporter`, `ExportService` | Run it, report progress, clean up |
+| `Logging/SecretMasker` | The only place that masks. The shell hooks mirror its rules |
+| `Runtime/*` | Finds tools and runs processes |
+| `Clapper.App/ViewModels` | What the app does, without any window |
+| `Clapper.App/Views`, `Controls`, `Themes` | How it looks |
 
-## Testing philosophy
+## Rules
 
-See [ADR-0009](adr/0009-verification-strategy.md). In short: behavior that matters gets a test; agent output
-counts when a test, build, or rendered file counts it; the demo pipeline renders a real MP4 in CI.
+1. **Logic is pure, side effects sit at the edge.** The engines take data and return data, so they can be tested without a screen or a video.
+2. **Nothing changes the video without a decision** by the user ([ADR-0007](adr/0007-proposal-approval-model.md)).
+3. **No network code** ([ADR-0003](adr/0003-local-first.md)).
+4. **ffmpeg decides whether a command is right.** Tests render with the real one and look at the pixels; comparing strings let broken
+   commands pass before ([ADR-0009](adr/0009-verification-strategy.md)).
+
+The reasons behind the larger choices are in the [decision records](adr).

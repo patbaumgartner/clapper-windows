@@ -1,118 +1,64 @@
-# Agent guide — let your AI agent edit your videos
+# Agent guide
 
-Clapper speaks [MCP](https://modelcontextprotocol.io). Connect the agent you already use and let it read your
-transcript and event log, then propose edits. **You approve every change.**
+Clapper speaks [MCP](https://modelcontextprotocol.io). Your agent reads the transcript and the event log, looks at frames, and suggests edits.
+You see them appear in the app and decide.
 
-## 1. Start the Clapper MCP server
+Use the full path of the `clapper` command line from the [latest release](https://github.com/patbaumgartner/clapper-windows/releases/latest).
 
-The server speaks stdio. The simplest way is through the CLI:
+## Connect
 
-```powershell
-dotnet run --project src/Clapper.Cli -- mcp
-```
-
-or, if you published the CLI (`dotnet publish src/Clapper.Cli -c Release -o ./bin`):
+**Claude Code**
 
 ```powershell
-./bin/clapper mcp
+claude mcp add clapper -- C:\path\to\clapper.exe mcp
 ```
 
-Add `--root <dir>` if your projects live somewhere other than `%USERPROFILE%\Videos\Clapper`.
-
-## 2. Connect your agent
-
-### Claude Code
-
-```powershell
-claude mcp add clapper -- dotnet run --project <path-to-repo>/src/Clapper.Cli -- mcp
-```
-
-Or point it at a published binary:
-
-```powershell
-claude mcp add clapper -- C:\path\to\bin\clapper.exe mcp
-```
-
-Project-scoped (`.mcp.json`) or user-scoped (`--scope user`) — your choice. Then in Claude Code:
-
-```
-> Use the clapper MCP server: list my projects, run a rough cut on the newest take,
-  and show me what it proposes.
-```
-
-### Codex CLI
-
-Add to your Codex MCP config (`~/.codex/config.toml`):
+**Codex**, in `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.clapper]
-command = "C:\\path\\to\\bin\\clapper.exe"
+command = "C:\\path\\to\\clapper.exe"
 args = ["mcp"]
 ```
 
-### Cursor
-
-Settings → MCP → add a new server:
+**Cursor** and others that use `mcp.json`:
 
 ```json
 {
   "mcpServers": {
-    "clapper": {
-      "command": "C:\\path\\to\\bin\\clapper.exe",
-      "args": ["mcp"]
-    }
+    "clapper": { "command": "C:\\path\\to\\clapper.exe", "args": ["mcp"] }
   }
 }
 ```
 
-### Any other MCP client
+**From WSL** you can start the Windows program directly: `claude mcp add clapper -- /mnt/c/path/to/clapper.exe mcp`. It then uses the
+projects of the Windows app.
 
-The server implements the parts of the MCP stdio transport clients use: `initialize` (protocol versions
-2025-06-18, 2025-03-26, 2024-11-05), `tools/list`, `tools/call`, `ping`. Newline-delimited JSON-RPC 2.0 on
-stdin/stdout. The `initialize` result carries an `instructions` field that tells your agent the workflow.
+Are your projects in another folder? Add `--root <folder>` after `mcp`.
 
-## 3. The tools your agent gets
-
-Full reference: [mcp-tools.md](mcp-tools.md). The workflow tools:
-
-| Tool | What it does |
-|---|---|
-| `list_projects`, `get_project` | Find the project and its takes |
-| `get_transcript` | Word-timed words + segments |
-| `get_event_log` | Commands with exit codes, focus, typing counts (secrets already masked) |
-| `rough_cut` | Built-in first pass: fillers, pauses, dead air, restarts, build speed-ups |
-| `propose_cut` / `propose_speed_up` / `propose_zoom` / `propose_blur` / `propose_chapter` | Propose one edit each |
-| `list_proposals` | See what waits for review |
-| `accept_proposal` / `reject_proposal` | Dispose of a proposal (only after the user agrees) |
-| `flag_retake` | Mark a flagged retake start/end |
-| `get_frame` | Extract a PNG frame so the agent can *see* before proposing a zoom/blur |
-| `export_video` | Render the accepted plan (needs ffmpeg + a recorded take) |
-| `get_stats`, `list_export_profiles` | Numbers and targets |
-
-## 4. A prompt that works
+## Ask
 
 ```
-Use the clapper MCP server.
-1. List projects and pick the newest one.
-2. Read the transcript and the event log of its take.
-3. Run rough_cut.
-4. For every proposal, tell me in one sentence what it does and why.
-Do NOT accept anything — I will review in the app.
+Use clapper. Take the newest project, read the transcript and the event log of its take, and run rough_cut.
+Then look at a frame wherever I run a command. If a key or password is visible, propose a blur over it.
+Suggest three chapters. Don't accept anything, I'll review in the app.
 ```
 
-## 5. Ground rules (by design, not by asking nicely)
+A good order for an agent: `list_projects`, `get_project`, `get_transcript`, `get_event_log`, `rough_cut`, `get_frame` before each zoom or blur,
+then its own suggestions. The server sends these instructions when it connects. All tools: [mcp-tools.md](mcp-tools.md).
 
-- **Agents can only propose.** There is no tool that applies a cut directly; `accept_proposal` is for when *you*
-  told the agent to accept after reviewing. The rough cut never auto-applies unless you pass `autoApprove`.
-- **The agent sees masked logs.** Secrets are redacted before they reach disk, so they never reach the agent
-  through Clapper either.
-- **The agent sees counts, not content.** Typing events carry character counts, never what was typed.
+## What an agent can and cannot do
 
-## Troubleshooting
+- **It suggests, you decide.** Suggestions change nothing until they are accepted. `accept_proposal` and `autoApprove` exist for users who tell
+  their agent to go ahead; Clapper cannot tell whether you did, so grant these tools in your agent only if you want that.
+- **It cannot delete** projects, takes or files.
+- **It sees masked logs and key counts**, never what you typed. It does see your screen in the frames it asks for.
 
-| Symptom | Fix |
+## When something is wrong
+
+| What you see | What to do |
 |---|---|
-| `claude mcp add` succeeds but tools never appear | The server prints to stderr and speaks stdio — make sure nothing wraps it in a shell that eats stdin. Test with the raw session: pipe an `initialize` line into `clapper mcp` and check you get a JSON response. |
-| `export_video` fails | ffmpeg must be on PATH; the error text includes ffmpeg's stderr. |
-| `get_transcript` says "no transcript" | Run `clapper transcribe <project> --take <id>` first (needs whisper.cpp). |
-| Agent proposes overlapping edits | Overlaps resolve deterministically (earlier wins); the proposal list shows exactly what survived. |
+| The tools do not show up | Run `clapper mcp` yourself. It must print one line to the error stream and wait. Check the path in the configuration |
+| "ffmpeg was not found" | Run `clapper doctor` in the same environment the agent uses; its `PATH` may differ from yours |
+| "has no transcript yet" | Ask the agent to call `transcribe`, or run `clapper transcribe` |
+| The projects are not yours | The agent runs in WSL or as another user. Use the Windows program, or `--root` |
