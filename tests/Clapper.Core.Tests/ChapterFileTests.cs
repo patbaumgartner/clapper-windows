@@ -109,4 +109,21 @@ public class ChapterFileTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void Titles_with_characters_ffmetadata_reserves_come_back_unchanged()
+    {
+        const string title = @"C#; a=b \ done";
+        var path = Path.GetTempFileName();
+        try
+        {
+            ChapterFile.Write(path, [(0, title)], 10);
+            Assert.Contains(@"title=C\#\; a\=b \\ done", File.ReadAllText(path));
+            Assert.Equal(title, Assert.Single(ChapterFile.Read(path)).Title);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

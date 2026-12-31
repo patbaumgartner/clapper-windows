@@ -7,6 +7,22 @@ namespace Clapper.Core.Tests;
 
 public class FfmpegCommandBuilderTests
 {
+    private static IReadOnlyList<string> Build(
+        IReadOnlyList<RenderSegment> segments, ExportProfile profile, bool hasAudio,
+        IReadOnlyList<EditProposal>? titles = null, BrandKit? brandKit = null) =>
+        FfmpegCommandBuilder.BuildExportArguments(new RenderRequest
+        {
+            InputPath = "in.mp4",
+            Segments = segments,
+            Profile = profile,
+            OutputPath = "out.mp4",
+            SourceWidth = 1920,
+            SourceHeight = 1080,
+            HasAudio = hasAudio,
+            Titles = titles ?? [],
+            BrandKit = brandKit,
+        });
+
     private static string Filter(IReadOnlyList<string> args) =>
         args[((IList<string>)args).IndexOf("-filter_complex") + 1];
     [Fact]
@@ -28,8 +44,7 @@ public class FfmpegCommandBuilderTests
             new RenderSegment("take-1", 12, 32, 4.0, null, null),
         };
 
-        var args = FfmpegCommandBuilder.BuildExportArguments(
-            "in.mp4", segments, ExportProfile.YouTube, "out.mp4", 1920, 1080, hasAudio: true);
+        var args = Build(segments, ExportProfile.YouTube, hasAudio: true);
 
         var filter = Filter(args);
 
@@ -40,7 +55,7 @@ public class FfmpegCommandBuilderTests
         Assert.Contains("atrim=start=12:end=32", filter);
         Assert.Contains("atempo=4", filter);
         // concat consumes interleaved inputs: video then audio per segment.
-        Assert.Contains("[v0][a0][v1][a1]concat=n=2:v=1:a=1[vout][aout]", filter);
+        Assert.Contains("[v0][a0][v1][a1]concat=n=2:v=1:a=1[joined][ajoined]", filter);
         Assert.Contains("-movflags", args);
         Assert.Equal("out.mp4", args[^1]);
     }
@@ -50,8 +65,7 @@ public class FfmpegCommandBuilderTests
     {
         var segments = new[] { new RenderSegment("take-1", 0, 10, 1.0, null, null) };
 
-        var args = FfmpegCommandBuilder.BuildExportArguments(
-            "in.mp4", segments, ExportProfile.YouTube, "out.mp4", 1920, 1080, hasAudio: true);
+        var args = Build(segments, ExportProfile.YouTube, hasAudio: true);
 
         var filter = Filter(args);
         Assert.DoesNotContain("setpts=(PTS-STARTPTS)/", filter);
@@ -59,34 +73,20 @@ public class FfmpegCommandBuilderTests
     }
 
     [Fact]
-    public void Zoom_becomes_a_crop_in_even_pixels()
+    public void Video_without_audio_maps_video_only()
     {
-        var region = new EditRegion(0.25, 0.5, 0.5, 0.5); // half of a 1920x1080 frame, lower middle
-        var segments = new[] { new RenderSegment("take-1", 0, 10, 1.0, region, null) };
+        var args = Build([new RenderSegment("take-1", 0, 10, 1.0)], ExportProfile.YouTube, hasAudio: false);
 
-        var args = FfmpegCommandBuilder.BuildExportArguments(
-            "in.mp4", segments, ExportProfile.YouTube, "out.mp4", 1920, 1080, hasAudio: false);
-
-        var filter = Filter(args);
-        Assert.Contains("crop=960:540:480:540", filter); // even pixels, inside the frame
-        Assert.DoesNotContain("atrim", filter);           // no audio stream
-        Assert.Contains("concat=n=1:v=1:a=0[vout]", filter);
-        Assert.Equal(1, args.Count(a => a == "-map"));   // video only
+        Assert.DoesNotContain("atrim", Filter(args));
+        Assert.Equal(1, args.Count(a => a == "-map"));
     }
 
     [Fact]
-    public void Blur_splits_blurs_and_overlays()
+    public void Slow_motion_chains_atempo_because_one_stops_at_half_speed()
     {
-        var region = new EditRegion(0.0, 0.0, 0.2, 0.1);
-        var segments = new[] { new RenderSegment("take-1", 0, 10, 1.0, null, region) };
+        var args = Build([new RenderSegment("take-1", 0, 10, 0.25)], ExportProfile.YouTube, hasAudio: true);
 
-        var args = FfmpegCommandBuilder.BuildExportArguments(
-            "in.mp4", segments, ExportProfile.YouTube, "out.mp4", 1920, 1080, hasAudio: true);
-
-        var filter = Filter(args);
-        Assert.Contains("split[base0][fg0]", filter);
-        Assert.Contains("boxblur=luma_radius=20", filter);
-        Assert.Contains("overlay=0:0", filter);
+        Assert.Contains("atempo=0.5,atempo=0.5", Filter(args));
     }
 
     [Fact]
@@ -94,8 +94,7 @@ public class FfmpegCommandBuilderTests
     {
         var segments = new[] { new RenderSegment("take-1", 0, 10, 1.0, null, null) };
 
-        var args = FfmpegCommandBuilder.BuildExportArguments(
-            "in.mp4", segments, ExportProfile.Shorts, "out.mp4", 1920, 1080, hasAudio: true);
+        var args = Build(segments, ExportProfile.Shorts, hasAudio: true);
 
         var filter = Filter(args);
         Assert.Contains("scale=1080:1920", filter);
@@ -105,8 +104,7 @@ public class FfmpegCommandBuilderTests
     [Fact]
     public void Empty_segment_list_is_rejected()
     {
-        Assert.Throws<ArgumentException>(() => FfmpegCommandBuilder.BuildExportArguments(
-            "in.mp4", [], ExportProfile.YouTube, "out.mp4", 1920, 1080, true));
+        Assert.Throws<ArgumentException>(() => Build([], ExportProfile.YouTube, hasAudio: true));
     }
 
     [Theory]
@@ -155,8 +153,7 @@ public class FfmpegCommandBuilderTests
     {
         // One segment covering 0..30 at 1x; the title runs 10..15 → local window 10..15.
         var segments = new[] { new RenderSegment("take-1", 0, 30, 1.0, null, null) };
-        var args = FfmpegCommandBuilder.BuildExportArguments(
-            "in.mp4", segments, ExportProfile.YouTube, "out.mp4", 1920, 1080, hasAudio: true,
+        var args = Build(segments, ExportProfile.YouTube, hasAudio: true,
             titles: [Title("Hello world", 10, 15)]);
 
         var filter = Filter(args);
@@ -174,8 +171,7 @@ public class FfmpegCommandBuilderTests
     {
         // Segment 0..40 at 4x: source 10..20 becomes output 2.5..5.
         var segments = new[] { new RenderSegment("take-1", 0, 40, 4.0, null, null) };
-        var args = FfmpegCommandBuilder.BuildExportArguments(
-            "in.mp4", segments, ExportProfile.YouTube, "out.mp4", 1920, 1080, hasAudio: true,
+        var args = Build(segments, ExportProfile.YouTube, hasAudio: true,
             titles: [Title("Fast part", 10, 20)]);
 
         Assert.Contains("enable='between(t,2.5,5)'", Filter(args));
@@ -185,8 +181,7 @@ public class FfmpegCommandBuilderTests
     public void Title_outside_its_segment_is_not_rendered()
     {
         var segments = new[] { new RenderSegment("take-1", 0, 10, 1.0, null, null) };
-        var args = FfmpegCommandBuilder.BuildExportArguments(
-            "in.mp4", segments, ExportProfile.YouTube, "out.mp4", 1920, 1080, hasAudio: true,
+        var args = Build(segments, ExportProfile.YouTube, hasAudio: true,
             titles: [Title("Later", 50, 60)]);
 
         Assert.DoesNotContain("drawtext", Filter(args));
@@ -196,8 +191,7 @@ public class FfmpegCommandBuilderTests
     public void Multiple_titles_chain_their_filters()
     {
         var segments = new[] { new RenderSegment("take-1", 0, 30, 1.0, null, null) };
-        var args = FfmpegCommandBuilder.BuildExportArguments(
-            "in.mp4", segments, ExportProfile.YouTube, "out.mp4", 1920, 1080, hasAudio: true,
+        var args = Build(segments, ExportProfile.YouTube, hasAudio: true,
             titles: [Title("First", 2, 5), Title("Second", 10, 12)]);
 
         var filter = Filter(args);
@@ -208,13 +202,14 @@ public class FfmpegCommandBuilderTests
     }
 
     [Fact]
-    public void EscapeDrawText_quotes_and_escapes_dangerous_characters()
+    public void A_title_too_wide_for_the_frame_gets_a_smaller_font()
     {
-        Assert.Equal("'plain'", FfmpegCommandBuilder.EscapeDrawText("plain"));
-        Assert.Contains("\\\\", FfmpegCommandBuilder.EscapeDrawText(@"back\slash"));  // literal backslash survives as \\
-        Assert.Contains("'\\''", FfmpegCommandBuilder.EscapeDrawText("it's"));        // quote closes, escapes, reopens
-        Assert.StartsWith("'", FfmpegCommandBuilder.EscapeDrawText("x"));
-        Assert.EndsWith("'", FfmpegCommandBuilder.EscapeDrawText("x"));
+        static int FontSize(string text) => int.Parse(System.Text.RegularExpressions.Regex.Match(
+            FfmpegCommandBuilder.BuildTitleFilter(Title(text, 0, 5), new RenderSegment("take-1", 0, 10, 1), ExportProfile.Shorts, null)!,
+            "fontsize=(\\d+)").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.Equal(60, FontSize("Short"));
+        Assert.InRange(FontSize("A title that would run far out of a vertical video"), 12, 40);
     }
 
     [Fact]
@@ -223,8 +218,7 @@ public class FfmpegCommandBuilderTests
         var brandKit = new BrandKit { PrimaryColor = "#1E5AA8" };
         var segments = new[] { new RenderSegment("take-1", 0, 30, 1.0, null, null) };
 
-        var args = FfmpegCommandBuilder.BuildExportArguments(
-            "in.mp4", segments, ExportProfile.YouTube, "out.mp4", 1920, 1080, hasAudio: true,
+        var args = Build(segments, ExportProfile.YouTube, hasAudio: true,
             titles: [Title("Branded", 1, 2)], brandKit: brandKit);
 
         var filter = Filter(args);

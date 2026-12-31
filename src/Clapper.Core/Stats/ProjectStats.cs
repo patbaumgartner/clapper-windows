@@ -33,10 +33,8 @@ public readonly record struct ProjectStats(
         var rejected = proposalList.Count(p => p.Status == EditStatus.Rejected);
 
         var acceptedEdits = proposalList.Where(p => p.Status == EditStatus.Accepted).ToList();
-        var cutSeconds = acceptedEdits.Where(p => p.Kind == EditKind.Cut).Sum(p => Math.Max(0, p.End - p.Start));
-        var speedUpSavings = acceptedEdits
-            .Where(p => p.Kind == EditKind.SpeedUp && p.Speed is > 1)
-            .Sum(p => Math.Max(0, (p.End - p.Start) * (1 - 1 / p.Speed!.Value)));
+        var cutSeconds = CutTime(acceptedEdits);
+        var speedUpSavings = SpeedUpSavings(acceptedEdits);
 
         return new ProjectStats(
             takeList.Count,
@@ -48,4 +46,14 @@ public readonly record struct ProjectStats(
             Math.Round(speedUpSavings, 1),
             Math.Round(cutSeconds + speedUpSavings, 1));
     }
+
+    /// <summary>How much shorter the video gets when all of <paramref name="proposals"/> are accepted.</summary>
+    public static double SavedSeconds(IReadOnlyCollection<EditProposal> proposals) => CutTime(proposals) + SpeedUpSavings(proposals);
+
+    private static double CutTime(IEnumerable<EditProposal> edits) =>
+        edits.Where(p => p.Kind == EditKind.Cut).Sum(p => Math.Max(0, p.End - p.Start));
+
+    private static double SpeedUpSavings(IEnumerable<EditProposal> edits) => edits
+        .Where(p => p.Kind == EditKind.SpeedUp && p.Speed is > 1)
+        .Sum(p => Math.Max(0, (p.End - p.Start) * (1 - 1 / p.Speed!.Value)));
 }

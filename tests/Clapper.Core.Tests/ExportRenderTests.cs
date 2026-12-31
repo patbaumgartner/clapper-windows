@@ -1,0 +1,277 @@
+using System.Globalization;
+using Clapper.Core.Domain;
+using Clapper.Core.Editing;
+using Clapper.Core.Export;
+using Clapper.Core.Runtime;
+using Clapper.Core.Storage;
+using Xunit;
+
+namespace Clapper.Core.Tests;
+
+/// <summary>
+/// Renders with the real ffmpeg and looks at the pixels. Comparing filter strings cannot tell
+/// whether ffmpeg accepts them, or whether the secret is really gone.
+/// </summary>
+public sealed class ExportRenderTests : IDisposable
+{
+    private readonly string _root = Directory.CreateTempSubdirectory("clapper it's, [a] test ").FullName;
+    private readonly ProcessRunner _runner = new();
+    private readonly ProjectStore _store;
+    private readonly FfmpegExporter _exporter;
+    private readonly Project _project;
+    private readonly TakeMeta _take;
+
+    public ExportRenderTests()
+    {
+        _store = new ProjectStore(_root);
+        _exporter = new FfmpegExporter(_runner);
+        _project = _store.CreateProject("Render");
+        _take = _store.CreateTake(_project.Id, "Take");
+    }
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    [SkippableFact]
+    public void Title_with_every_special_character_is_drawn()
+    {
+        UseSource("color=c=black:s=640x360:r=30:d=2");
+        Accept(EditKind.Title, 0, 2, text: @"Step 2: it's 100% [C:\dev], a;b %{pts}");
+
+        var frame = Frame(Export(), 1);
+
+        Assert.True(frame.Brightest(0, 700, 1920, 380) > 200, "the title is not visible");
+    }
+
+    [SkippableFact]
+    public void Two_small_blurs_at_once_both_hide_what_is_under_them()
+    {
+        // One-pixel black and white columns: any detail left over shows as contrast.
+        UseSource("color=c=black:s=1280x720:r=30:d=1,geq=lum='255*mod(X,2)':cb=128:cr=128");
+        Accept(EditKind.Blur, 0, 1, new EditRegion(0.1, 0.1, 0.25, 0.03));
+        Accept(EditKind.Blur, 0, 1, new EditRegion(0.6, 0.8, 0.25, 0.03));
+
+        var frame = Frame(Export(ExportProfile.X), 0.5);
+
+        Assert.True(frame.Contrast(140, 78, 300, 12) < 40);
+        Assert.True(frame.Contrast(780, 582, 300, 12) < 40);
+        Assert.True(frame.Contrast(140, 300, 300, 12) > 150, "the rest of the picture must stay sharp");
+    }
+
+    [SkippableFact]
+    public void Zoom_moves_in_shows_the_region_and_moves_back_out()
+    {
+        // White only in the lower right quarter.
+        UseSource("color=c=black:s=1280x720:r=30:d=6,drawbox=x=640:y=360:w=640:h=360:color=white:t=fill");
+        Accept(EditKind.Zoom, 1, 5, new EditRegion(0.5, 0.5, 0.5, 0.5));
+
+        var output = Export(ExportProfile.X);
+
+        Assert.InRange(Frame(output, 0.5).Average(), 55, 75);  // a quarter is white
+        Assert.InRange(Frame(output, 1.3).Average(), 76, 240); // on its way
+        Assert.True(Frame(output, 3).Average() > 245);         // nothing but the region
+        Assert.InRange(Frame(output, 5.8).Average(), 55, 75);
+    }
+
+    [SkippableFact]
+    public void Camera_bubble_follows_the_cuts_and_survives_a_camera_that_stopped_early()
+    {
+        UseSource("color=c=black:s=1280x720:r=30:d=6");
+        Make("color=c=white:s=640x480:r=30:d=2", "camera.mp4");
+        _take.CameraFile = "camera.mp4";
+        _store.SaveTake(_project.Id, _take);
+        Accept(EditKind.Cut, 1, 3);
+
+        var output = Export(ExportProfile.X, new ExportOptions { Camera = CameraPosition.BottomLeft });
+
+        Assert.Equal(4, _exporter.Probe(output).DurationSeconds!.Value, 0.15);
+        var frame = Frame(output, 3.5);
+        Assert.True(frame.Average(100, 580, 40, 40) > 240, "the camera is not where it should be");
+        Assert.True(frame.Average(1100, 580, 40, 40) < 20, "the other corner must be empty");
+    }
+
+    [SkippableFact]
+    public void Burned_captions_and_cleaned_voice_render()
+    {
+        UseSource("color=c=black:s=1280x720:r=30:d=3", withAudio: true);
+        _store.SaveTranscript(_project.Id, _take.Id, new Transcript
+        {
+            Words = [new TranscriptWord { Start = 0.5, End = 2.5, Text = "Hello" }],
+        });
+
+        var output = Export(ExportProfile.X, new ExportOptions { Captions = CaptionMode.Burn, CleanVoice = true });
+
+        Assert.True(Frame(output, 1.5).Brightest(300, 560, 680, 150) > 200, "the caption is not visible");
+        Assert.True(Frame(output, 0.2).Brightest(300, 560, 680, 150) < 50, "the caption came too early");
+        Assert.True(_exporter.Probe(output).HasAudio);
+    }
+
+    [SkippableFact]
+    public void Blurred_background_fills_a_vertical_video()
+    {
+        UseSource("color=c=white:s=1280x720:r=30:d=1");
+
+        Assert.True(Frame(Export(ExportProfile.Shorts), 0.5).Average(0, 100, 1080, 200) < 20);
+        Assert.True(Frame(Export(ExportProfile.Shorts, new ExportOptions { Background = FrameBackground.Blur }), 0.5).Average(0, 100, 1080, 200) > 180);
+    }
+
+    [SkippableFact]
+    public void Gif_profile_writes_a_gif_with_logo_and_without_sound()
+    {
+        UseSource("testsrc2=s=1280x720:r=30:d=2", withAudio: true);
+        var logo = Make("color=c=red:s=200x100:d=1", "logo.png");
+        _store.SaveBrandKit(_project.Id, new BrandKit { Id = "kit", LogoPath = logo });
+        _project.BrandKitId = "kit";
+        _store.SaveProject(_project);
+
+        var output = Export(ExportProfile.Gif);
+
+        Assert.EndsWith(".gif", output);
+        Assert.Equal("GIF89a"u8.ToArray(), File.ReadAllBytes(output)[..6]);
+        Assert.Equal((960, 540), (_exporter.Probe(output).Width, _exporter.Probe(output).Height));
+    }
+
+    [SkippableFact]
+    public void Hundreds_of_cuts_fit_through_the_windows_command_line_limit()
+    {
+        UseSource("color=c=gray:s=320x180:r=30:d=40", withAudio: true);
+        _store.ReplaceProposals(_project.Id, _take.Id, Enumerable.Range(0, 190).Select(i =>
+            new EditProposal { TakeId = _take.Id, Kind = EditKind.Cut, Start = i * 0.2 + 0.1, End = i * 0.2 + 0.2 }));
+        foreach (var proposal in _store.ListProposals(_project.Id))
+        {
+            _store.SetProposalStatus(_project.Id, proposal.Id, EditStatus.Accepted);
+        }
+
+        var reported = new List<double>();
+        var output = Export(ExportProfile.X, progress: new Collect(reported));
+
+        Assert.Equal(21, _exporter.Probe(output).DurationSeconds!.Value, 0.5);
+        Assert.InRange(reported[^1], 0.95, 1);
+    }
+
+    [SkippableFact]
+    public void Canceling_stops_ffmpeg_and_leaves_no_file()
+    {
+        UseSource("testsrc2=s=1280x720:r=30:d=30");
+        using var cancel = new CancellationTokenSource();
+
+        Assert.ThrowsAny<OperationCanceledException>(() => new ExportService(_exporter).Export(
+            _store, _project.Id, _take.Id, ExportProfile.YouTube,
+            progress: new Collect([], _ => cancel.Cancel()), cancellationToken: cancel.Token));
+        Assert.Empty(Directory.EnumerateFiles(_store.ExportsDirectory(_project.Id)));
+    }
+
+    [SkippableFact]
+    public void Cutting_everything_is_an_error_instead_of_an_uncut_video()
+    {
+        UseSource("color=c=black:s=320x180:r=30:d=2");
+        Accept(EditKind.Cut, 0, 100);
+
+        var error = Assert.Throws<InvalidOperationException>(() => Export());
+        Assert.Contains("nothing to export", error.Message);
+    }
+
+    [SkippableFact]
+    public void An_output_path_with_another_extension_is_refused()
+    {
+        UseSource("color=c=black:s=320x180:r=30:d=1");
+        var document = Path.Combine(_root, "notes.txt");
+        File.WriteAllText(document, "keep me");
+
+        Assert.Throws<InvalidOperationException>(() => new ExportService(_exporter).Export(
+            _store, _project.Id, _take.Id, ExportProfile.X, document));
+        Assert.Equal("keep me", File.ReadAllText(document));
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private void UseSource(string lavfi, bool withAudio = false)
+    {
+        Skip.If(ToolLocator.Find("ffmpeg") is null, "ffmpeg is not installed");
+        var path = Make(lavfi, "video.mp4", withAudio);
+        _take.ApplyVideo("video.mp4", _exporter.Probe(path));
+        _store.SaveTake(_project.Id, _take);
+    }
+
+    private string Make(string lavfi, string fileName, bool withAudio = false)
+    {
+        var path = Path.Combine(_store.TakeDirectory(_project.Id, _take.Id), fileName);
+        List<string> arguments = ["-y", "-v", "error", "-f", "lavfi", "-i", lavfi];
+        if (withAudio)
+        {
+            arguments.AddRange(["-f", "lavfi", "-i", "sine=frequency=300", "-shortest"]);
+        }
+
+        if (fileName.EndsWith(".mp4", StringComparison.Ordinal))
+        {
+            arguments.AddRange(["-c:v", "libx264", "-preset", "ultrafast", "-crf", "5", "-pix_fmt", "yuv420p"]);
+        }
+        else
+        {
+            arguments.AddRange(["-frames:v", "1", "-update", "1"]);
+        }
+
+        Run([.. arguments, path]);
+        return path;
+    }
+
+    private void Accept(EditKind kind, double start, double end, EditRegion? region = null, string? text = null)
+    {
+        var id = $"edit-{Guid.NewGuid():N}";
+        _store.SaveProposal(_project.Id, new EditProposal
+        {
+            Id = id, TakeId = _take.Id, Kind = kind, Start = start, End = end, Region = region, Text = text,
+        });
+        _store.SetProposalStatus(_project.Id, id, EditStatus.Accepted);
+    }
+
+    private string Export(ExportProfile? profile = null, ExportOptions? options = null, IProgress<double>? progress = null)
+    {
+        var result = new ExportService(_exporter).Export(
+            _store, _project.Id, _take.Id, profile ?? ExportProfile.YouTube, options: options, progress: progress);
+        Assert.True(result.Success, result.Error);
+        Assert.Empty(result.Warnings);
+        return result.OutputPath!;
+    }
+
+    private GrayFrame Frame(string video, double time)
+    {
+        var raw = Path.Combine(_root, $"{Guid.NewGuid():N}.raw");
+        Run(["-y", "-v", "error", "-ss", time.ToString(CultureInfo.InvariantCulture), "-i", video,
+            "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", raw]);
+        return new GrayFrame(File.ReadAllBytes(raw), _exporter.Probe(video).Width);
+    }
+
+    private void Run(IReadOnlyList<string> arguments)
+    {
+        var result = _runner.Run(ToolLocator.Ffmpeg, arguments);
+        Assert.True(result.Success, result.StdErr);
+    }
+
+    private sealed record GrayFrame(byte[] Pixels, int Width)
+    {
+        public double Average() => Pixels.Average(p => (double)p);
+
+        public double Average(int x, int y, int width, int height) => Region(x, y, width, height).Average(p => (double)p);
+
+        public int Brightest(int x, int y, int width, int height) => Region(x, y, width, height).Max();
+
+        public int Contrast(int x, int y, int width, int height)
+        {
+            var region = Region(x, y, width, height).ToList();
+            return region.Max() - region.Min();
+        }
+
+        private IEnumerable<byte> Region(int x, int y, int width, int height) =>
+            Enumerable.Range(y, height).SelectMany(row => Pixels.Skip(row * Width + x).Take(width));
+    }
+
+    /// <summary>Reports on the calling thread; <see cref="Progress{T}"/> would report whenever it likes.</summary>
+    private sealed class Collect(List<double> values, Action<double>? then = null) : IProgress<double>
+    {
+        public void Report(double value)
+        {
+            values.Add(value);
+            then?.Invoke(value);
+        }
+    }
+}

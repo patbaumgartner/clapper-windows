@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Clapper.Core.Export;
 
@@ -51,7 +52,7 @@ public static class ChapterFile
             builder.Append("TIMEBASE=1/1000\n");
             builder.Append("START=").Append(starts[i].ToString(CultureInfo.InvariantCulture)).Append('\n');
             builder.Append("END=").Append(Math.Max(endMs, starts[i] + 1).ToString(CultureInfo.InvariantCulture)).Append('\n');
-            builder.Append("title=").Append(titles[i]).Append('\n');
+            builder.Append("title=").Append(Escape(titles[i])).Append('\n');
         }
 
         return builder.ToString();
@@ -104,7 +105,7 @@ public static class ChapterFile
             }
             else if (key.Equals("title", StringComparison.OrdinalIgnoreCase))
             {
-                title = value;
+                title = Unescape(value);
             }
         }
 
@@ -115,6 +116,12 @@ public static class ChapterFile
 
         return chapters;
     }
+
+    /// <summary>ffmetadata gives '=', ';', '#' and '\\' a meaning; a title such as "C#; part 2" needs them escaped.</summary>
+    private static string Escape(string title) =>
+        string.Concat(title.Select(c => c is '=' or ';' or '#' or '\\' ? $"\\{c}" : c.ToString()));
+
+    private static string Unescape(string value) => Regex.Replace(value, @"\\(.)", "$1");
 
     /// <summary>Chapter titles must be single-line; newlines and control characters become spaces.</summary>
     internal static string SanitizeTitle(string title)
