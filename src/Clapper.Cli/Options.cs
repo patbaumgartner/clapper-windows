@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text.Json;
+
 namespace Clapper.Cli;
 
 /// <summary>
@@ -6,6 +9,16 @@ namespace Clapper.Cli;
 /// </summary>
 public sealed class Options
 {
+    /// <summary>
+    /// Options that never take a value. Without this list "accept --all my-project" would swallow
+    /// the project id as the value of --all.
+    /// </summary>
+    private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "activate", "all", "all-profiles", "auto-approve", "clean-voice", "mic", "no-activity",
+        "test-pattern", "track-clicks", "vtt", "yes", "youtube",
+    };
+
     private readonly Dictionary<string, string?> _values = new(StringComparer.OrdinalIgnoreCase);
 
     public List<string> Positional { get; } = [];
@@ -14,10 +27,36 @@ public sealed class Options
 
     public bool Has(string name) => _values.ContainsKey(name);
 
+    /// <summary>A numeric option, or null when it was not given.</summary>
+    public double? Number(string name)
+    {
+        if (!Has(name))
+        {
+            return null;
+        }
+
+        return double.TryParse(Value(name), NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+            ? number
+            : throw new InvalidOperationException($"--{name} needs a number, for example --{name} 12.5");
+    }
+
+    /// <summary>An option with a fixed set of values, matched without regard to case or dashes.</summary>
+    public T Choice<T>(string name, T fallback) where T : struct, Enum
+    {
+        if (!Has(name))
+        {
+            return fallback;
+        }
+
+        return Enum.TryParse<T>(Value(name)?.Replace("-", string.Empty), ignoreCase: true, out var choice) && Enum.IsDefined(choice)
+            ? choice
+            : throw new InvalidOperationException($"--{name} is one of: {string.Join(", ", Enum.GetNames<T>().Select(JsonNamingPolicy.CamelCase.ConvertName))}");
+    }
+
     public string RequirePositional(int index, string usage) =>
         Positional.Count > index
             ? Positional[index]
-            : throw new InvalidOperationException($"Usage: {usage}");
+            : throw new InvalidOperationException($"Usage: clapper {usage}");
 
     public static Options Parse(string[] args)
     {
@@ -40,7 +79,11 @@ public sealed class Options
                 continue;
             }
 
-            if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
+            if (Flags.Contains(key))
+            {
+                options._values[key] = null;
+            }
+            else if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
             {
                 options._values[key] = args[i + 1];
                 i++;
