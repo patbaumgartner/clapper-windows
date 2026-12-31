@@ -43,6 +43,20 @@ jobs:
       - name: Test
         run: dotnet test Clapper.slnx -c Release --no-build --logger "trx"
 
+      - name: Test the shell hooks (bash, zsh)
+        if: runner.os != 'Windows'
+        run: |
+          bash tools/shell/tests/test-bash.sh /bin/bash
+          bash tools/shell/tests/test-zsh.sh
+      - name: Test the shell hook (PowerShell 7)
+        if: runner.os == 'Windows'
+        run: ./tools/shell/tests/test-powershell.ps1
+        shell: pwsh
+      - name: Test the shell hook (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        run: ./tools/shell/tests/test-powershell.ps1
+        shell: powershell
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
