@@ -18,9 +18,10 @@
   <PropertyGroup>
     <Authors>Patrick Baumgartner</Authors>
     <Product>Clapper</Product>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Copyright>Copyright (c) 2026 Patrick Baumgartner</Copyright>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/patbaumgartner/clapper-windows</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
   </PropertyGroup>
 
