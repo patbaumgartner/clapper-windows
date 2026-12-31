@@ -1,86 +1,69 @@
-# Event log reference
+# Event log
 
-The event log (`takes/<take-id>/events.jsonl`) is the record of **what happened** during a take — the data that
-lets Clapper reason about edits instead of guessing from words. One JSON object per line, append-only.
-
-## Common fields
-
-| Field | Type | Meaning |
-|---|---|---|
-| `t` | number | Seconds since the take started |
-| `kind` | string | `command`, `focus`, `typing`, `click`, `marker`, `note` |
-
-## Per-kind fields
-
-### `command` — a terminal command ran
-| Field | Type | Meaning |
-|---|---|---|
-| `command` | string | The command line, **secret-masked before writing** |
-| `exitCode` | int? | Process exit code; absent while still running |
-| `durationMs` | long? | How long it ran |
+`takes/<take>/events.jsonl` says **what happened** during a take: one JSON object per line, in UTF-8.
 
 ```json
-{"t":12.4,"kind":"command","command":"./mvnw test","exitCode":0,"durationMs":19700}
+{"t":12.4,"at":"2026-12-31T20:15:03.123+00:00","kind":"command","command":"./mvnw test","exitCode":0,"durationMs":19700}
+{"t":32.1,"kind":"focus","app":"Code","file":"src/OrderService.java","line":44}
+{"t":35.0,"kind":"marker","label":"chapter","text":"The checkout method"}
 ```
 
-This is the event that turns a 19.7-second silence into a *speed-up* instead of a cut.
+## Fields
 
-### `focus` — the focused window changed
-| Field | Type | Meaning |
+| Field | Kinds | Meaning |
 |---|---|---|
-| `app` | string? | Process name (e.g. `idea64`, `Code`) |
-| `windowTitle` | string? | Window title |
-| `file` | string? | File in focus (from an editor extension, future) |
-| `line` | int? | Line in focus (future) |
+| `t` | all | Seconds from the first frame of the take. For a command, when it **started** |
+| `at` | all | Wall-clock time, when known |
+| `kind` | all | `command`, `focus`, `typing`, `click`, `marker` or `note` |
+| `command`, `exitCode`, `durationMs` | command | Masked command line, exit code, run time. No exit code when it is not known for sure |
+| `app`, `windowTitle` | focus | Program and window in front |
+| `file`, `line` | focus | From an editor extension |
+| `charCount` | typing | Keys pressed since the last entry. Never which ones |
+| `count` | click | Number of clicks |
+| `x`, `y` | click | Position as a fraction of the recorded picture. Only with click tracking switched on |
+| `label`, `text` | marker, note | `chapter` with the title as text, or `retake` with `start` or `end`. Notes have only a text |
+
+Readers must accept unknown fields and any capitalization of `kind`, and skip lines they cannot parse: a crash can leave half a line at the end.
+
+## Who writes it
+
+| Source | What |
+|---|---|
+| The app and `clapper record`, on Windows | Front window, key counts, and click positions if asked |
+| The recording control | Chapters and retakes |
+| [Shell hooks](../tools/shell/README.md) | Commands |
+| [VS Code extension](../tools/vscode-clapper-extension/README.md) | File and line, chapters, retakes |
+| `clapper log` and the MCP tools `log_event`, `flag_retake` | Anything |
+
+Shells and editors know nothing about takes. They append to a **staging file**, `clapper-events.jsonl` in `%LOCALAPPDATA%\Clapper\staging`
+(`~/.clapper/staging` on Linux and macOS, or `CLAPPER_STAGING_DIR`), with `at` instead of `t`. After a recording, Clapper takes over what happened
+between its first and last frame. For an imported video, `clapper ingest` does the same. Running it twice adds nothing twice.
+
+To write your own source, append lines like these. `at` is required, in UTC:
 
 ```json
-{"t":25.0,"kind":"focus","app":"Code","windowTitle":"OrderService.java - demo","file":"OrderService.java","line":44}
+{"at":"2026-12-31T20:15:03.123Z","kind":"command","command":"make","durationMs":4200,"exitCode":0}
 ```
 
-### `typing` — the user typed (count only)
-| Field | Type | Meaning |
-|---|---|---|
-| `charCount` | int? | Characters typed in this bucket. **Never the content.** |
+## What it is used for
 
-### `click` — the user clicked (count only)
-| Field | Type | Meaning |
-|---|---|---|
-| `count` | int? | Clicks in this bucket |
-
-### `marker` — a flag
-| Field | Type | Meaning |
-|---|---|---|
-| `label` | string? | e.g. `retake`, or a chapter title |
-| `text` | string? | For `retake`: `start` or `end` |
-
-```json
-{"t":40.0,"kind":"marker","label":"retake","text":"start"}
-```
-
-### `note` — free text
-| Field | Type | Meaning |
-|---|---|---|
-| `text` | string? | The note (masked) |
+| Event | Suggestion |
+|---|---|
+| A command of 3 seconds or more, without speech over it | Speed-up |
+| `retake` start and end | Cut |
+| `chapter` | Chapter |
+| Clicks with a position | Zoom, one per group of clicks in the same place |
 
 ## Secret masking
 
-Before any free-text field (`command`, `windowTitle`, `text`, `label`) is written, it passes through
-`SecretMasker` ([source](../src/Clapper.Core/Logging/SecretMasker.cs), [tests](../tests/Clapper.Core.Tests/SecretMaskerTests.cs)).
-Masked shapes include:
+`command`, `windowTitle`, `file`, `label` and `text` pass through the
+[masker](../src/Clapper.Core/Logging/SecretMasker.cs) before they are written. It replaces with `[redacted]`:
 
-- OpenAI-style keys (`sk-…`), GitHub tokens (`ghp_`, `github_pat_`, `gho_`, `ghs_`), GitLab (`glpat-`),
-  AWS (`AKIA…`), Slack (`xox…`)
-- `Bearer …` tokens
-- `password=`, `token=`, `secret=`, `api_key=`, `access_key=`, `private_key=` (and `: ` variants)
-- URL basic-auth (`https://user:pass@…`)
-- `Password=` inside connection strings
+- known tokens: OpenAI, Anthropic, GitHub, GitLab, AWS, Google, Stripe, Slack, npm, Hugging Face, JSON web tokens, private keys
+- values of names that sound secret, with any prefix or suffix: `GITHUB_TOKEN=…`, `password: "…"`, `AccountKey=…`
+- options: `--password …`, `--client-secret …`, `curl -u user:…`
+- `Bearer …` and `Basic …`
+- passwords in URLs and signatures of signed URLs
 
-Everything else is left alone — masking targets secret *shapes*, not prose.
-
-## Writing events
-
-- **CLI:** `clapper log <project> --take <id> --kind command --command "…" --exit 0`
-- **MCP:** `flag_retake` (markers); more event-logging tools may be added.
-- **Shell hook:** `tools/shell/Clapper.Shell.psm1` — a PowerShell module that emits command start/end
-  automatically.
-- **Editor extension (planned):** focus events with file + line.
+It would rather mask too much. Known gaps: secrets without a telling name or shape, such as `mysql -psecret`.
+The shell hooks apply the same rules before the staging file is written.
