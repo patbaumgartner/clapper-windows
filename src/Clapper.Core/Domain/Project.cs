@@ -23,7 +23,7 @@ public sealed class TakeMeta
 
     public string Title { get; set; } = string.Empty;
 
-    public DateTimeOffset StartedAt { get; init; }
+    public DateTimeOffset StartedAt { get; set; }
 
     /// <summary>Duration of the recording in seconds, from the first frame to the last.</summary>
     public double DurationSeconds { get; set; }
@@ -44,6 +44,16 @@ public sealed class TakeMeta
     public bool HasAudio { get; set; } = true;
 
     public TakeStatus Status { get; set; } = TakeStatus.Recorded;
+
+    /// <summary>Takes over what ffprobe found out about the take's video.</summary>
+    public void ApplyVideo(string fileName, Export.VideoInfo video)
+    {
+        VideoFile = fileName;
+        DurationSeconds = video.DurationSeconds ?? 0;
+        SourceWidth = video.Width;
+        SourceHeight = video.Height;
+        HasAudio = video.HasAudio;
+    }
 
     public static TakeMeta FromJson(string json) =>
         System.Text.Json.JsonSerializer.Deserialize<TakeMeta>(json, ClapperJson.Options)
