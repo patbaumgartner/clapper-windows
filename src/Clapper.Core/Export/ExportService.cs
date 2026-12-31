@@ -104,6 +104,7 @@ public sealed class ExportService
                 OutputPath = outputPath,
                 SourceWidth = source.Width,
                 SourceHeight = source.Height,
+                SourceColorSpace = source.ColorSpace,
                 HasAudio = source.HasAudio,
                 Titles = plan.Where(p => p.Kind == EditKind.Title).ToList(),
                 BrandKit = brandKit,

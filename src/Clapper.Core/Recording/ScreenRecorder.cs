@@ -87,6 +87,9 @@ public sealed class ScreenRecorder : IDisposable
         }
     }
 
+    /// <summary>The spec with the fastest way of reading the screen that works on this machine.</summary>
+    public RecordingSpec ChooseMethod(RecordingSpec spec) => CaptureProbe.Choose(spec, _runner, _ffmpeg);
+
     private void KeepErrorLine(string? line)
     {
         if (string.IsNullOrWhiteSpace(line))

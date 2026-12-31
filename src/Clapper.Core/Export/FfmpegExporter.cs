@@ -12,7 +12,8 @@ namespace Clapper.Core.Export;
 /// <param name="Width">Video width in pixels, 0 when there is no video stream.</param>
 /// <param name="Height">Video height in pixels, 0 when there is no video stream.</param>
 /// <param name="HasAudio">True when the file has an audio stream.</param>
-public readonly record struct VideoInfo(double? DurationSeconds, int Width, int Height, bool HasAudio);
+/// <param name="ColorSpace">Color matrix as ffprobe names it ("bt709", "smpte170m"), or null when the file does not say.</param>
+public readonly record struct VideoInfo(double? DurationSeconds, int Width, int Height, bool HasAudio, string? ColorSpace = null);
 
 /// <summary>
 /// Runs the real export: probe the source, build the ffmpeg command, run it.
@@ -55,6 +56,7 @@ public sealed class FfmpegExporter
         var width = 0;
         var height = 0;
         var hasAudio = false;
+        string? colorSpace = null;
 
         if (root.TryGetProperty("streams", out var streams) && streams.ValueKind == JsonValueKind.Array)
         {
@@ -65,6 +67,7 @@ public sealed class FfmpegExporter
                 {
                     width = stream.TryGetProperty("width", out var w) ? w.GetInt32() : 0;
                     height = stream.TryGetProperty("height", out var h) ? h.GetInt32() : 0;
+                    colorSpace = stream.TryGetProperty("color_space", out var space) ? space.GetString() : null;
                 }
                 else if (codecType == "audio")
                 {
@@ -82,7 +85,7 @@ public sealed class FfmpegExporter
             duration = parsed;
         }
 
-        return new VideoInfo(duration, width, height, hasAudio);
+        return new VideoInfo(duration, width, height, hasAudio, colorSpace);
     }
 
     /// <summary>

@@ -24,6 +24,12 @@ public sealed record RecordingSpec
     /// <summary>Part of the desktop to capture, usually one monitor; null captures everything.</summary>
     public CaptureRegion? Region { get; init; }
 
+    /// <summary>How the screen is read. Chosen per machine by <see cref="CaptureProbe"/>; the default works everywhere.</summary>
+    public CaptureMethod Method { get; init; }
+
+    /// <summary>Which output of the graphics card <see cref="CaptureMethod.Gpu"/> reads.</summary>
+    public int GpuOutput { get; init; }
+
     /// <summary>Size of the synthetic test pattern in pixels.</summary>
     public int Width { get; init; } = 1280;
 
@@ -76,6 +82,19 @@ public sealed record RecordingSpec
 
 /// <summary>A rectangle of the desktop in physical pixels. The origin is the primary monitor's top left corner.</summary>
 public readonly record struct CaptureRegion(int X, int Y, int Width, int Height);
+
+/// <summary>Ways to read the screen on Windows.</summary>
+public enum CaptureMethod
+{
+    /// <summary>gdigrab: works on every PC and for single windows, but manages only a few frames per second in 4K.</summary>
+    Gdi,
+
+    /// <summary>ddagrab: the graphics card copies the picture, the processor encodes it.</summary>
+    Gpu,
+
+    /// <summary>ddagrab with the graphics card's own H.264 encoder: full frame rate in 4K, and the PC stays free for you.</summary>
+    GpuEncoded,
+}
 
 /// <summary>Systems Clapper can record on.</summary>
 public enum CapturePlatform

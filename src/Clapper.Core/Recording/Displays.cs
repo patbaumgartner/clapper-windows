@@ -4,7 +4,11 @@ using System.Runtime.Versioning;
 namespace Clapper.Core.Recording;
 
 /// <summary>One monitor, numbered the way the user counts them: the primary one is 1.</summary>
-public sealed record DisplayInfo(int Number, CaptureRegion Region, bool IsPrimary)
+/// <param name="Number">Position in the list, starting at 1.</param>
+/// <param name="Region">Where the monitor sits on the desktop, in physical pixels.</param>
+/// <param name="IsPrimary">True for the monitor with the taskbar.</param>
+/// <param name="DeviceName">Windows' own name, such as "\\.\DISPLAY1".</param>
+public sealed record DisplayInfo(int Number, CaptureRegion Region, bool IsPrimary, string DeviceName = "")
 {
     public override string ToString() =>
         $"Display {Number} ({Region.Width} × {Region.Height}{(IsPrimary ? ", main" : string.Empty)})";
@@ -28,7 +32,7 @@ public static class Displays
 
         // Display settings report physical pixels whatever the scaling of each monitor is,
         // and that is the coordinate system gdigrab captures in.
-        var regions = new List<CaptureRegion>();
+        var monitors = new List<(CaptureRegion Region, string Name)>();
         var device = new NativeMethods.DisplayDevice { Size = Marshal.SizeOf<NativeMethods.DisplayDevice>() };
         for (uint index = 0; NativeMethods.EnumDisplayDevices(null, index, ref device, 0); index++)
         {
@@ -36,15 +40,15 @@ public static class Displays
             if ((device.StateFlags & attachedToDesktop) != 0
                 && NativeMethods.EnumDisplaySettings(device.DeviceName, currentSettings, ref mode))
             {
-                regions.Add(new CaptureRegion(mode.PositionX, mode.PositionY, (int)mode.Width, (int)mode.Height));
+                monitors.Add((new CaptureRegion(mode.PositionX, mode.PositionY, (int)mode.Width, (int)mode.Height), device.DeviceName));
             }
         }
 
-        return regions
-            .OrderByDescending(IsPrimary)
-            .ThenBy(r => r.X)
-            .ThenBy(r => r.Y)
-            .Select((region, index) => new DisplayInfo(index + 1, region, IsPrimary(region)))
+        return monitors
+            .OrderByDescending(m => IsPrimary(m.Region))
+            .ThenBy(m => m.Region.X)
+            .ThenBy(m => m.Region.Y)
+            .Select((m, index) => new DisplayInfo(index + 1, m.Region, IsPrimary(m.Region), m.Name))
             .ToList();
 
         static bool IsPrimary(CaptureRegion region) => region is { X: 0, Y: 0 };

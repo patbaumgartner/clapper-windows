@@ -8,7 +8,7 @@ namespace Clapper.Core.Recording;
 /// Builds the ffmpeg argument lists for recording. Pure functions of their inputs, so the whole
 /// recording surface is testable without a camera, a microphone or a desktop:
 /// <list type="bullet">
-/// <item>screen via gdigrab on Windows (one monitor, the whole desktop or one window), x11grab on Linux, or a synthetic test pattern;</item>
+/// <item>screen via ddagrab or gdigrab on Windows, x11grab on Linux, or a synthetic test pattern;</item>
 /// <item>microphone and camera via DirectShow, or PulseAudio and V4L2 on Linux;</item>
 /// <item>crash-safe chunked MP4 output (the segment muxer) that a later concat pass finalizes;</item>
 /// <item>device enumeration parsing for <c>ffmpeg -list_devices</c>.</item>
@@ -67,9 +67,7 @@ public static partial class RecordingCommandBuilder
             arguments.AddRange(["-map", $"{audioInput.ToString(CultureInfo.InvariantCulture)}:a"]);
         }
 
-        // H.264 needs even sides and a window can have any size: drop the odd pixel row or column.
-        arguments.AddRange(["-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2"]);
-        AddVideoEncoder(arguments, spec);
+        AddScreenEncoder(arguments, spec);
 
         if (audioInput >= 0)
         {
@@ -114,7 +112,7 @@ public static partial class RecordingCommandBuilder
             }
 
             var display = Environment.GetEnvironmentVariable("DISPLAY") is { Length: > 0 } value ? value : ":0";
-            arguments.AddRange(["-thread_queue_size", "1024", "-f", "x11grab", "-framerate", Fmt(spec.Framerate)]);
+            arguments.AddRange(["-f", "x11grab", "-framerate", Fmt(spec.Framerate)]);
             if (spec.Region is { } area)
             {
                 arguments.AddRange(["-video_size", Size(area.Width, area.Height)]);
@@ -125,7 +123,13 @@ public static partial class RecordingCommandBuilder
             return;
         }
 
-        arguments.AddRange(["-thread_queue_size", "1024", "-f", "gdigrab", "-framerate", Fmt(spec.Framerate)]);
+        if (spec.Method != CaptureMethod.Gdi && spec.WindowTitle is null)
+        {
+            arguments.AddRange(["-f", "lavfi", "-i", $"ddagrab=output_idx={Int(spec.GpuOutput)}:framerate={Fmt(spec.Framerate)}"]);
+            return;
+        }
+
+        arguments.AddRange(["-f", "gdigrab", "-framerate", Fmt(spec.Framerate)]);
         if (spec.WindowTitle is { } window)
         {
             arguments.AddRange(["-i", $"title={window}"]);
@@ -152,8 +156,8 @@ public static partial class RecordingCommandBuilder
         var device = spec.MicDevice ?? throw new ArgumentException(
             "Recording a microphone needs a device name (the CLI auto-detects the first audio device).", nameof(spec));
         arguments.AddRange(spec.Platform == CapturePlatform.LinuxX11
-            ? ["-thread_queue_size", "1024", "-f", "pulse", "-i", device]
-            : ["-thread_queue_size", "1024", "-f", "dshow", "-audio_buffer_size", "50", "-i", $"audio={device}"]);
+            ? ["-f", "pulse", "-i", device]
+            : ["-f", "dshow", "-rtbufsize", "64M", "-audio_buffer_size", "50", "-i", $"audio={device}"]);
     }
 
     private static void AddCameraInput(List<string> arguments, RecordingSpec spec)
@@ -161,7 +165,7 @@ public static partial class RecordingCommandBuilder
         var device = spec.CameraDevice ?? throw new ArgumentException(
             "Recording a camera needs a device name (the CLI auto-detects the first video device).", nameof(spec));
         var isLinux = spec.Platform == CapturePlatform.LinuxX11;
-        arguments.AddRange(["-thread_queue_size", "1024", "-f", isLinux ? "v4l2" : "dshow"]);
+        arguments.AddRange(["-f", isLinux ? "v4l2" : "dshow"]);
         if (!isLinux)
         {
             arguments.AddRange(["-rtbufsize", "256M"]);
@@ -174,13 +178,44 @@ public static partial class RecordingCommandBuilder
         ]);
     }
 
+    /// <summary>BT.709 in, BT.709 written down: without the tags players guess, and reds and greens shift.</summary>
+    private const string ToTaggedBt709 =
+        "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709";
+
+    /// <summary>
+    /// Filters and encoder for the screen. The Windows encoder converts to BT.601 on the graphics card
+    /// and mislabels the result, so the label is set by hand (measured against a color card).
+    /// </summary>
+    internal static void AddScreenEncoder(List<string> arguments, RecordingSpec spec)
+    {
+        // H.264 needs even sides and a window can have any size: drop the odd pixel row or column.
+        const string evenSize = "crop=trunc(iw/2)*2:trunc(ih/2)*2";
+        var fps = $"fps={Fmt(spec.Framerate)}";
+        var isGpu = !spec.TestPattern && spec.WindowTitle is null && spec.Platform == CapturePlatform.Windows;
+
+        if (isGpu && spec.Method == CaptureMethod.GpuEncoded)
+        {
+            arguments.AddRange([
+                "-vf", $"{fps},setparams=range=tv:colorspace=smpte170m:color_primaries=bt709:color_trc=bt709",
+                "-c:v", "h264_mf", "-hw_encoding", "1", "-rate_control", "quality", "-quality", "70",
+                "-g", Int(spec.Framerate * 2),
+            ]);
+            return;
+        }
+
+        arguments.AddRange(["-vf", isGpu && spec.Method == CaptureMethod.Gpu
+            ? $"{fps},hwdownload,format=bgra,{evenSize},{ToTaggedBt709}"
+            : $"{evenSize},{ToTaggedBt709}"]);
+        AddVideoEncoder(arguments, spec, preset: isGpu ? "superfast" : "veryfast");
+    }
+
     /// <summary>
     /// The segment muxer can only start a new chunk at a keyframe, so the GOP is pinned to 2 seconds:
     /// chunks stay true to their length and the video keeps a seek-friendly keyframe every 2 seconds.
     /// </summary>
-    private static void AddVideoEncoder(List<string> arguments, RecordingSpec spec) =>
+    private static void AddVideoEncoder(List<string> arguments, RecordingSpec spec, string preset = "veryfast") =>
         arguments.AddRange([
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", Int(spec.Crf), "-pix_fmt", "yuv420p",
+            "-c:v", "libx264", "-preset", preset, "-crf", Int(spec.Crf), "-pix_fmt", "yuv420p",
             "-g", Int(spec.Framerate * 2),
         ]);
 
@@ -198,6 +233,16 @@ public static partial class RecordingCommandBuilder
     private static string Int(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     private static string Size(int width, int height) => $"{Int(width)}x{Int(height)}";
+
+    /// <summary>A few frames through the same input, filters and encoder a recording would use, written nowhere.</summary>
+    public static IReadOnlyList<string> BuildProbeArguments(RecordingSpec spec)
+    {
+        var arguments = new List<string> { "-hide_banner", "-v", "error" };
+        AddVideoInput(arguments, spec);
+        AddScreenEncoder(arguments, spec);
+        arguments.AddRange(["-an", "-frames:v", "5", "-f", "null", "-"]);
+        return arguments;
+    }
 
     /// <summary>Arguments that list the machine's DirectShow video and audio devices.</summary>
     public static IReadOnlyList<string> BuildDeviceListArguments() =>

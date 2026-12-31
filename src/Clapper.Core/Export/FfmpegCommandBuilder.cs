@@ -21,6 +21,9 @@ public sealed record RenderRequest
 
     public required int SourceHeight { get; init; }
 
+    /// <summary>Color matrix of the source as ffprobe names it, or null when unknown.</summary>
+    public string? SourceColorSpace { get; init; }
+
     public bool HasAudio { get; init; }
 
     /// <summary>Accepted title overlays (lower thirds).</summary>
@@ -93,7 +96,7 @@ public static class FfmpegCommandBuilder
 
         filters.Add(request.Profile.IsGif
             ? $"{video}split[gif][forpalette];[forpalette]palettegen=stats_mode=diff[palette];[gif][palette]paletteuse=dither=bayer:bayer_scale=3[vout]"
-            : $"{video}null[vout]");
+            : $"{video}{(IsWideGamut(request) ? "null" : TagBt709)}[vout]");
 
         if (hasAudio)
         {
@@ -136,6 +139,16 @@ public static class FfmpegCommandBuilder
     /// <summary>Rumble and hiss out, then level to -16 LUFS. loudnorm works at 192 kHz, so the rate is set back.</summary>
     private const string VoiceCleanup = "highpass=f=80,afftdn=nr=12:nf=-40,loudnorm=I=-16:LRA=11:TP=-1.5,aresample=48000";
 
+    /// <summary>HD video is BT.709 everywhere on the web. Saying so keeps players from guessing.</summary>
+    private const string TagBt709 = "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709";
+
+    /// <summary>Recordings from the graphics card's encoder are BT.601; the finished video should not be.</summary>
+    private static string ToBt709(RenderRequest request) =>
+        request.SourceColorSpace is "smpte170m" or "bt470bg" ? ",scale=in_color_matrix=bt601:out_color_matrix=bt709" : string.Empty;
+
+    private static bool IsWideGamut(RenderRequest request) =>
+        request.SourceColorSpace?.StartsWith("bt2020", StringComparison.Ordinal) == true;
+
     private static void AddSegments(List<string> filters, RenderRequest request, bool hasAudio)
     {
         // concat consumes its inputs interleaved per segment: video first, then audio.
@@ -146,7 +159,7 @@ public static class FfmpegCommandBuilder
             var segment = request.Segments[i];
             var index = Int(i);
 
-            filters.Add($"[0:v]{TrimVideo(segment, request.Profile.Framerate)}[t{index}]");
+            filters.Add($"[0:v]{TrimVideo(segment, request.Profile.Framerate)}{ToBt709(request)}[t{index}]");
             var video = $"[t{index}]";
 
             foreach (var blur in segment.Blurs ?? [])
