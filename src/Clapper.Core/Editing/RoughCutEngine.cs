@@ -424,9 +424,7 @@ public static class RoughCutEngine
             return;
         }
 
-        var sentences = transcript.Segments.Count > 0
-            ? transcript.Segments
-            : SplitIntoSentences(transcript.Words);
+        var sentences = Sentences(transcript);
 
         var repeat = Math.Max(2, opts.RetakeRepeatWords);
         for (var i = 1; i < sentences.Count; i++)
@@ -443,11 +441,12 @@ public static class RoughCutEngine
             var sharedPrefix = currentTokens.Take(repeat)
                 .SequenceEqual(previousTokens.Take(repeat), StringComparer.OrdinalIgnoreCase);
 
-            // Pattern 1 — the do-over: the retry starts the way the failed attempt started.
-            // A failed attempt usually ends mid-sentence (no terminal punctuation) and is shorter.
-            if (sharedPrefix
-                && currentTokens.Count > previousTokens.Count
-                && !previous.Text.TrimEnd().EndsWithAnyOf('.', '!', '?'))
+            // Pattern 1 — the do-over: the retry starts the way the failed attempt started, and goes
+            // further. The attempt breaks off mid-sentence. Whisper likes to end it with a period
+            // anyway; then the retry has to repeat all of it to count.
+            var breaksOff = !previous.Text.TrimEnd().EndsWithAnyOf('.', '!', '?')
+                || currentTokens.Take(previousTokens.Count).SequenceEqual(previousTokens, StringComparer.OrdinalIgnoreCase);
+            if (sharedPrefix && currentTokens.Count > previousTokens.Count && breaksOff)
             {
                 if (previous.End - previous.Start >= 0.2)
                 {
@@ -604,6 +603,30 @@ public static class RoughCutEngine
             .Select(Normalize)
             .Where(t => t.Length > 0)
             .ToList();
+
+    /// <summary>
+    /// The sentences of the take. Whisper's segments follow the breath, not the grammar: one can hold
+    /// a failed attempt and its retry, so each is split again where its words end a sentence.
+    /// </summary>
+    private static List<TranscriptSegment> Sentences(Transcript transcript)
+    {
+        if (transcript.Segments.Count == 0)
+        {
+            return [.. SplitIntoSentences(transcript.Words)];
+        }
+
+        var sentences = new List<TranscriptSegment>();
+        foreach (var segment in transcript.Segments)
+        {
+            var words = transcript.Words
+                .Where(w => (w.Start + w.End) / 2 is var middle && middle >= segment.Start && middle < segment.End)
+                .ToList();
+            var parts = SplitIntoSentences(words);
+            sentences.AddRange(parts.Count > 1 ? parts : [segment]);
+        }
+
+        return sentences;
+    }
 
     private static IReadOnlyList<TranscriptSegment> SplitIntoSentences(IReadOnlyList<TranscriptWord> words)
     {
