@@ -1,6 +1,6 @@
 # ADR-0012: Windows capture approach — ffmpeg gdigrab + dshow, chunked MP4
 
-- **Status:** Accepted (shipped in 0.2.0)
+- **Status:** Accepted (shipped in 0.2.0), screen capture superseded by [ADR-0013](0013-capture-with-the-graphics-card.md)
 - **Date:** 2026-12-28 (direction), 2026-12-30 (revised to the shipped approach)
 
 ## Context

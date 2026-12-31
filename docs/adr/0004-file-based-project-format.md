@@ -17,6 +17,7 @@ Every project is a folder under `%USERPROFILE%\Videos\Clapper\projects\<project-
 project.json                  metadata: id, name, timestamps, brand kit
 takes/<take-id>/
   meta.json                   duration, video file, resolution, status
+  camera.mp4                  the camera, when one was recorded
   video.mp4                   the recording (written in 15-minute chunks while recording, ADR-0012)
   transcript.json             words with start/end seconds, segments
   events.jsonl                one JSON event per line, append-only
@@ -44,5 +45,15 @@ Rules:
 - Positive: agents can read a whole project with `cat`; users can back it up with drag-and-drop.
 - Positive: no database to migrate, no ORM, no schema drift.
 - Negative: no database-level query performance — irrelevant at the scale of personal video projects.
-- Negative: concurrent writers must coordinate (the store uses file-level locking via atomic moves; the app will
-  be the single writer per project).
+- Negative: the app, the command line and an agent can write at the same time. Each write is atomic and uses its own
+  temporary file; the last one wins.
+
+## Amended in 0.3.0
+
+- **Ids are checked** before they become a path. They arrive from agents, and `../..` must not leave the store.
+- **Numbers of rough-cut proposals (`rc-001`) count per project**, not per take. Before, the rough cut of a second take
+  overwrote the proposals of the first, accepted ones included.
+- **A new rough cut replaces only its own waiting proposals.** Decisions and the suggestions of agents stay.
+- **Damaged files are skipped**, so one of them does not hide the rest of the project.
+- **The start of a take is corrected** when it is saved: the capture ends at a known moment and has a known length. Events
+  with a wall-clock time move with it. That is the one time an event log is rewritten.

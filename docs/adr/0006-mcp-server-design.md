@@ -15,11 +15,7 @@ the small slice of the protocol Clapper needs.
    `initialize` (with protocol-version negotiation across `2025-06-18`, `2025-03-26`, `2024-11-05`),
    `notifications/initialized`, `tools/list`, `tools/call`, `ping`, and graceful handling of unknown methods.
    ~300 lines, fully covered by tests, zero preview-package churn.
-2. **20 tools**, read-or-propose-or-log: `list_projects`, `get_project`, `get_transcript`, `get_event_log`,
-   `list_proposals`, `propose_cut`, `propose_speed_up`, `propose_zoom`, `propose_blur`, `propose_chapter`,
-   `propose_title`, `accept_proposal`, `reject_proposal`, `rough_cut`, `flag_retake`, `get_stats`,
-   `list_export_profiles`, `export_video`, `get_frame`, `log_event`. (`propose_title` and `log_event` were
-   added in 0.2.0.)
+2. **24 tools**, listed in [mcp-tools.md](../mcp-tools.md): read, suggest, decide, log, import, transcribe, export. Nothing deletes.
 3. **Agents propose; users dispose.** The tool surface contains no "apply this cut now" and no "delete project".
    `accept_proposal` exists because a user may explicitly instruct their agent to accept after reviewing — but the
    default path always lands proposals in the review queue. This is enforced by design, not by prompting.
@@ -35,3 +31,11 @@ the small slice of the protocol Clapper needs.
 - Positive: the proposal-only surface makes "the agent edited my video without asking" structurally impossible.
 - Negative: if the MCP spec grows features Clapper wants (resources, prompts, sampling), they must be added by
   hand. Accepted — each is opt-in and can be skipped.
+
+## Amended in 0.3.0
+
+- **`get_frame` returns the image itself.** Agents could only read a path before, and not every client can open files.
+- **`create_project`, `import_video`, `transcribe` and `get_captions`** close the gaps that forced an agent back to a terminal.
+- **Arguments are read generously** (`"12.5"` for a number, `true` or `"true"`), **values are checked strictly**: regions must lie inside
+  the frame, times inside the take, output files must have the extension of their format.
+- **Child processes never inherit standard input.** ffmpeg reads it for key presses and would eat the agent's next request.
