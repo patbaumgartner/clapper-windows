@@ -17,6 +17,9 @@ public sealed record ProjectItem(string Id, string Name, int TakeCount)
         1 => "1 take",
         _ => $"{TakeCount} takes",
     };
+
+    /// <summary>What a screen reader says for the row.</summary>
+    public override string ToString() => $"{Name}, {Details}";
 }
 
 public sealed record TakeItem(string Id, string Title, double DurationSeconds, TakeStatus Status, string? VideoPath, string? CameraPath, bool HasAudio, int Width, int Height)
@@ -26,6 +29,9 @@ public sealed record TakeItem(string Id, string Title, double DurationSeconds, T
         : $"{Format.Clock(DurationSeconds)}{(Status == TakeStatus.Exported ? "  ·  Exported" : string.Empty)}";
 
     public string Facts => $"{Format.Clock(DurationSeconds)}  ·  {Width} × {Height}{(HasAudio ? string.Empty : "  ·  No sound")}";
+
+    /// <summary>What a screen reader says for the row.</summary>
+    public override string ToString() => $"{Title}, {Details}";
 }
 
 /// <summary>
