@@ -115,6 +115,21 @@ public sealed class ExportRenderTests : IDisposable
     }
 
     [SkippableFact]
+    public void Colors_of_a_bt601_recording_survive_the_export()
+    {
+        UseSource("color=c=red:s=1280x720:r=30:d=1,format=gbrp,scale=out_color_matrix=bt601:out_range=tv,format=yuv420p,setparams=range=tv:colorspace=smpte170m:color_primaries=bt709:color_trc=bt709");
+        Assert.Equal("smpte170m", _exporter.Probe(ExportService.ResolveVideoPath(_store, _project, _take)).ColorSpace);
+
+        var output = Export(ExportProfile.X);
+
+        Assert.Equal("bt709", _exporter.Probe(output).ColorSpace);
+        var raw = Path.Combine(_root, "pixel.raw");
+        Run(["-y", "-v", "error", "-i", output, "-frames:v", "1", "-vf", "format=rgb24,crop=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo", raw]);
+        var pixel = File.ReadAllBytes(raw);
+        Assert.True(pixel[0] > 245 && pixel[1] < 10 && pixel[2] < 10, $"red became {pixel[0]},{pixel[1]},{pixel[2]}");
+    }
+
+    [SkippableFact]
     public void Gif_profile_writes_a_gif_with_logo_and_without_sound()
     {
         UseSource("testsrc2=s=1280x720:r=30:d=2", withAudio: true);
