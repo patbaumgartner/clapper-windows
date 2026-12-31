@@ -1,0 +1,4 @@
+# Shell scripts with CRLF line endings do not run, not even in Git Bash.
+*.sh text eol=lf
+*.bash text eol=lf
+*.zsh text eol=lf
