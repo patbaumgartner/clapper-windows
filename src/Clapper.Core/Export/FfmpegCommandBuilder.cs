@@ -26,6 +26,9 @@ public sealed record RenderRequest
 
     public bool HasAudio { get; init; }
 
+    /// <summary>Channels of the sound, 0 when unknown.</summary>
+    public int AudioChannels { get; init; }
+
     /// <summary>Accepted title overlays (lower thirds).</summary>
     public IReadOnlyList<EditProposal> Titles { get; init; } = [];
 
@@ -38,6 +41,12 @@ public sealed record RenderRequest
     public string? BurnCaptionsPath { get; init; }
 
     public ExportOptions Options { get; init; } = ExportOptions.Default;
+
+    /// <summary>
+    /// True for one take of a joined video: sound stays uncompressed and a GIF gets its colors later,
+    /// because both are only right when they are done once for the whole video.
+    /// </summary>
+    public bool IsPart { get; init; }
 }
 
 /// <summary>
@@ -94,8 +103,9 @@ public static class FfmpegCommandBuilder
             video = "[captioned]";
         }
 
-        filters.Add(request.Profile.IsGif
-            ? $"{video}split[gif][forpalette];[forpalette]palettegen=stats_mode=diff[palette];[gif][palette]paletteuse=dither=bayer:bayer_scale=3[vout]"
+        var writesGif = request.Profile.IsGif && !request.IsPart;
+        filters.Add(writesGif
+            ? $"{video}{GifPalette}[vout]"
             : $"{video}{(IsWideGamut(request) ? "null" : TagBt709)}[vout]");
 
         if (hasAudio)
@@ -109,16 +119,16 @@ public static class FfmpegCommandBuilder
             arguments.AddRange(["-map", "[aout]"]);
         }
 
-        if (request.Profile.IsGif)
+        if (writesGif)
         {
             arguments.AddRange(["-loop", "0", request.OutputPath]);
             return arguments;
         }
 
-        arguments.AddRange(["-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p"]);
+        arguments.AddRange(["-c:v", "libx264", "-preset", "medium", "-crf", request.Profile.IsGif ? "8" : "20", "-pix_fmt", "yuv420p"]);
         if (hasAudio)
         {
-            arguments.AddRange(["-c:a", "aac", "-b:a", "192k"]);
+            arguments.AddRange(request.IsPart ? ["-c:a", "pcm_s16le"] : SoundCodec(request.AudioChannels));
         }
 
         arguments.AddRange(["-movflags", "+faststart", request.OutputPath]);
@@ -135,6 +145,16 @@ public static class FfmpegCommandBuilder
             return inputCount++;
         }
     }
+
+    /// <summary>
+    /// One channel needs less than two. It must also get less: at 192k the AAC encoder of ffmpeg 9
+    /// never finishes some mono sounds, such as a short beep after silence.
+    /// </summary>
+    internal static IReadOnlyList<string> SoundCodec(int channels) => ["-c:a", "aac", "-b:a", channels == 1 ? "128k" : "192k"];
+
+    /// <summary>Colors picked for this video instead of a fixed set.</summary>
+    internal const string GifPalette =
+        "split[gif][forpalette];[forpalette]palettegen=stats_mode=diff[palette];[gif][palette]paletteuse=dither=bayer:bayer_scale=3";
 
     /// <summary>Rumble and hiss out, then level to -16 LUFS. loudnorm works at 192 kHz, so the rate is set back.</summary>
     private const string VoiceCleanup = "highpass=f=80,afftdn=nr=12:nf=-40,loudnorm=I=-16:LRA=11:TP=-1.5,aresample=48000";

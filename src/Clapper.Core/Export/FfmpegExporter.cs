@@ -13,7 +13,8 @@ namespace Clapper.Core.Export;
 /// <param name="Height">Video height in pixels, 0 when there is no video stream.</param>
 /// <param name="HasAudio">True when the file has an audio stream.</param>
 /// <param name="ColorSpace">Color matrix as ffprobe names it ("bt709", "smpte170m"), or null when the file does not say.</param>
-public readonly record struct VideoInfo(double? DurationSeconds, int Width, int Height, bool HasAudio, string? ColorSpace = null);
+/// <param name="Channels">Channels of the first audio stream, 0 without one.</param>
+public readonly record struct VideoInfo(double? DurationSeconds, int Width, int Height, bool HasAudio, string? ColorSpace = null, int Channels = 0);
 
 /// <summary>
 /// Runs the real export: probe the source, build the ffmpeg command, run it.
@@ -57,6 +58,7 @@ public sealed class FfmpegExporter
         var height = 0;
         var hasAudio = false;
         string? colorSpace = null;
+        var channels = 0;
 
         if (root.TryGetProperty("streams", out var streams) && streams.ValueKind == JsonValueKind.Array)
         {
@@ -69,8 +71,9 @@ public sealed class FfmpegExporter
                     height = stream.TryGetProperty("height", out var h) ? h.GetInt32() : 0;
                     colorSpace = stream.TryGetProperty("color_space", out var space) ? space.GetString() : null;
                 }
-                else if (codecType == "audio")
+                else if (codecType == "audio" && !hasAudio)
                 {
+                    channels = stream.TryGetProperty("channels", out var count) ? count.GetInt32() : 0;
                     hasAudio = true;
                 }
             }
@@ -85,7 +88,7 @@ public sealed class FfmpegExporter
             duration = parsed;
         }
 
-        return new VideoInfo(duration, width, height, hasAudio, colorSpace);
+        return new VideoInfo(duration, width, height, hasAudio, colorSpace, channels);
     }
 
     /// <summary>
@@ -96,28 +99,65 @@ public sealed class FfmpegExporter
     /// <param name="progress">Receives the finished share of the video, 0 to 1.</param>
     /// <param name="cancellationToken">Stops ffmpeg and removes the partial file.</param>
     /// <returns>The ffmpeg exit result; check <see cref="ProcessResult.Success"/>.</returns>
-    public ProcessResult Export(RenderRequest request, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    public ProcessResult Export(RenderRequest request, IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>
+        WriteWhenComplete(
+            request.OutputPath,
+            partialPath => FfmpegCommandBuilder.BuildExportArguments(request with { OutputPath = partialPath }),
+            request.Segments.Sum(s => s.OutputDuration), progress, cancellationToken);
+
+    /// <summary>
+    /// Joins rendered takes into one file, under the same promise as <see cref="Export"/>. The parts
+    /// must lie in one folder; the list and the chapters are written next to them.
+    /// </summary>
+    public ProcessResult Join(
+        IReadOnlyList<JoinPart> parts,
+        IReadOnlyList<(double At, string Title)> chapters,
+        ExportProfile profile,
+        string outputPath,
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default)
     {
-        EnsureOutputDirectory(request.OutputPath);
+        var folder = Path.GetDirectoryName(Path.GetFullPath(parts[0].Path))!;
+        var duration = parts.Sum(p => p.Duration);
+        var listPath = Path.Combine(folder, "takes.txt");
+        File.WriteAllText(listPath, TakeJoin.BuildList(parts));
+
+        string? chaptersPath = null;
+        if (chapters.Count > 0 && !profile.IsGif)
+        {
+            chaptersPath = Path.Combine(folder, "chapters.txt");
+            ChapterFile.Write(chaptersPath, chapters, duration);
+        }
+
+        return WriteWhenComplete(
+            outputPath,
+            partialPath => TakeJoin.BuildArguments(parts, listPath, chaptersPath, profile, partialPath),
+            duration, progress, cancellationToken);
+    }
+
+    private ProcessResult WriteWhenComplete(
+        string outputPath, Func<string, IReadOnlyList<string>> buildArguments, double duration, IProgress<double>? progress, CancellationToken cancellationToken)
+    {
+        EnsureOutputDirectory(outputPath);
 
         var partialPath = Path.Combine(
-            Path.GetDirectoryName(Path.GetFullPath(request.OutputPath))!,
-            $".{Path.GetFileNameWithoutExtension(request.OutputPath)}.partial.{request.Profile.Format}");
-        var arguments = FfmpegCommandBuilder.BuildExportArguments(request with { OutputPath = partialPath }).ToList();
+            Path.GetDirectoryName(Path.GetFullPath(outputPath))!,
+            $".{Path.GetFileNameWithoutExtension(outputPath)}.partial{Path.GetExtension(outputPath)}");
+        var arguments = buildArguments(partialPath).ToList();
         var scriptPath = MoveLongFilterToFile(arguments);
         arguments.InsertRange(0, ["-hide_banner", "-nostats", "-progress", "pipe:1"]);
+        var furthest = 0.0;
 
-        var duration = request.Segments.Sum(s => s.OutputDuration);
         try
         {
             var result = _runner.Run(_ffmpeg, arguments,
                 timeout: TimeSpan.FromSeconds(Math.Max(7200, duration * 20)),
-                onOutputLine: line => ReportProgress(line, duration, progress),
+                onOutputLine: line => ReportProgress(line, duration, progress, ref furthest),
                 cancellationToken: cancellationToken);
 
             if (result.Success)
             {
-                File.Move(partialPath, request.OutputPath, overwrite: true);
+                File.Move(partialPath, outputPath, overwrite: true);
             }
 
             return result;
@@ -140,7 +180,7 @@ public sealed class FfmpegExporter
     {
         const int safeLength = 20_000;
         var index = arguments.IndexOf("-filter_complex");
-        if (arguments[index + 1].Length < safeLength)
+        if (index < 0 || arguments[index + 1].Length < safeLength)
         {
             return null;
         }
@@ -175,7 +215,7 @@ public sealed class FfmpegExporter
         return match.Success ? int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : null;
     }
 
-    private static void ReportProgress(string line, double duration, IProgress<double>? progress)
+    private static void ReportProgress(string line, double duration, IProgress<double>? progress, ref double furthest)
     {
         const string key = "out_time_us=";
         if (progress is not null
@@ -183,7 +223,9 @@ public sealed class FfmpegExporter
             && line.StartsWith(key, StringComparison.Ordinal)
             && long.TryParse(line.AsSpan(key.Length), CultureInfo.InvariantCulture, out var microseconds))
         {
-            progress.Report(Math.Clamp(microseconds / 1_000_000.0 / duration, 0, 1));
+            // ffmpeg 9 reports the time of the last packet, which can be a little earlier than the one before.
+            furthest = Math.Max(furthest, Math.Clamp(microseconds / 1_000_000.0 / duration, 0, 1));
+            progress.Report(furthest);
         }
     }
 
