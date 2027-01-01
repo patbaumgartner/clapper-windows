@@ -181,7 +181,11 @@ public static class TimelineCompiler
     /// </summary>
     public static IReadOnlyList<(double At, string Title)> MapChaptersToOutput(
         IReadOnlyList<RenderSegment> segments,
-        IReadOnlyList<(double At, string Title)> chapters)
+        IReadOnlyList<(double At, string Title)> chapters) =>
+        TidyChapters(chapters.Select(c => (MapToOutputTime(segments, c.At), c.Title)).ToList());
+
+    /// <summary>The second half of <see cref="MapChaptersToOutput"/>, for chapters already in output time.</summary>
+    internal static IReadOnlyList<(double At, string Title)> TidyChapters(IReadOnlyList<(double At, string Title)> chapters)
     {
         if (chapters.Count == 0)
         {
@@ -191,7 +195,7 @@ public static class TimelineCompiler
         var mapped = new List<(double At, string Title)>();
         foreach (var (at, title) in chapters)
         {
-            var outputAt = Math.Round(MapToOutputTime(segments, at), 3);
+            var outputAt = Math.Round(at, 3);
             if (mapped.Count > 0 && outputAt - mapped[^1].At < 0.05)
             {
                 // Two chapters land on the same output moment (e.g. one was cut away): the later
