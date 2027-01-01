@@ -12,23 +12,32 @@ namespace Clapper.Core.Recording;
 /// </summary>
 public static class CaptureProbe
 {
-    private static readonly ConcurrentDictionary<(string Ffmpeg, int Output), CaptureMethod> Known = new();
+    private static readonly ConcurrentDictionary<(string Ffmpeg, int Output, int Width, int Height), CaptureMethod> Known = new();
 
     public static RecordingSpec Choose(RecordingSpec spec, IProcessRunner runner, string ffmpeg)
     {
         if (!OperatingSystem.IsWindows()
             || spec is not { Platform: CapturePlatform.Windows, TestPattern: false, WindowTitle: null, Region: { } region }
-            || Displays.All().FirstOrDefault(d => d.Region == region) is not { } display
+            || Displays.All().FirstOrDefault(d => Contains(d.Region, region)) is not { } display
             || GpuOutputOf(display.DeviceName) is not { } output)
         {
             return spec;
         }
 
-        var method = Known.GetOrAdd((ffmpeg, output), _ =>
+        spec = spec with
+        {
+            GpuOutput = output,
+            GpuPart = region == display.Region ? null : region with { X = region.X - display.Region.X, Y = region.Y - display.Region.Y },
+        };
+        var method = Known.GetOrAdd((ffmpeg, output, region.Width, region.Height), _ =>
             new[] { CaptureMethod.GpuEncoded, CaptureMethod.Gpu }
-                .FirstOrDefault(m => Works(spec with { Method = m, GpuOutput = output }, runner, ffmpeg)));
-        return spec with { Method = method, GpuOutput = output };
+                .FirstOrDefault(m => Works(spec with { Method = m }, runner, ffmpeg)));
+        return spec with { Method = method };
     }
+
+    private static bool Contains(CaptureRegion outer, CaptureRegion inner) =>
+        inner.X >= outer.X && inner.Y >= outer.Y
+        && inner.X + inner.Width <= outer.X + outer.Width && inner.Y + inner.Height <= outer.Y + outer.Height;
 
     private static bool Works(RecordingSpec spec, IProcessRunner runner, string ffmpeg) =>
         runner.Run(ffmpeg, RecordingCommandBuilder.BuildProbeArguments(spec), timeout: TimeSpan.FromSeconds(10)).Success;

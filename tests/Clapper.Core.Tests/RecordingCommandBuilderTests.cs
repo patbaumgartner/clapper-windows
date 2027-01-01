@@ -60,12 +60,50 @@ public class RecordingCommandBuilderTests
     }
 
     [Fact]
-    public void Window_recording_targets_one_window()
+    public void A_window_is_recorded_by_its_place_on_the_screen()
     {
-        var args = RecordingCommandBuilder.BuildRecordArguments(
-            new RecordingSpec { Platform = CapturePlatform.Windows, WindowTitle = "Program.cs — Visual Studio Code" }, "chunk_%03d.mp4", null);
+        var spec = new RecordingSpec
+        {
+            Platform = CapturePlatform.Windows,
+            Region = new CaptureRegion(2020, 50, 1280, 720),
+            GpuOutput = 1,
+            GpuPart = new CaptureRegion(100, 50, 1280, 720),
+        };
 
-        Assert.Contains("title=Program.cs — Visual Studio Code", args);
+        Assert.Contains("ddagrab=output_idx=1:framerate=30:offset_x=100:offset_y=50:video_size=1280x720",
+            RecordingCommandBuilder.BuildRecordArguments(spec with { Method = CaptureMethod.GpuEncoded }, "chunk_%03d.mp4", null));
+        Assert.Contains("-offset_x 2020 -offset_y 50 -video_size 1280x720 -i desktop",
+            string.Join(' ', RecordingCommandBuilder.BuildRecordArguments(spec, "chunk_%03d.mp4", null)));
+    }
+
+    [Theory]
+    [InlineData("PowerPoint", 3)] // the slideshow starts with it, the editor only contains it
+    [InlineData("scrum.pptx - PowerPoint", 2)]
+    [InlineData("wbe – einführung", 4)]
+    [InlineData("WBE – Einführung - Microsoft Edge", 4)] // the title has an invisible character
+    [InlineData("record", 1)] // only the terminal matches, so it is meant
+    [InlineData("Excel", null)]
+    public void A_window_is_found_by_what_people_type(string wanted, int? expected)
+    {
+        OpenWindow[] windows =
+        [
+            new(1, "clapper record demo --window PowerPoint"),
+            new(2, "scrum.pptx - PowerPoint"),
+            new(3, "PowerPoint Slide Show - scrum.pptx"),
+            new(4, "WBE – Einführung - Microsoft\u200b Edge"),
+        ];
+
+        Assert.Equal(expected, (int?)WindowFinder.Match(windows, wanted)?.Handle);
+    }
+
+    [Fact]
+    public void Of_a_window_the_part_on_its_monitor_is_recorded_with_even_sides()
+    {
+        CaptureRegion[] monitors = [new(0, 0, 1920, 1080), new(1920, 0, 2560, 1440)];
+
+        Assert.Equal(new CaptureRegion(100, 100, 800, 600), WindowFinder.Visible(new CaptureRegion(100, 100, 801, 601), monitors));
+        Assert.Equal(new CaptureRegion(1920, 0, 1000, 700), WindowFinder.Visible(new CaptureRegion(1900, -20, 1020, 720), monitors));
+        Assert.Null(WindowFinder.Visible(new CaptureRegion(-5000, 0, 800, 600), monitors));
     }
 
     [Fact]
@@ -268,10 +306,5 @@ public class RecordingCommandBuilderTests
         Assert.Contains("ddagrab=output_idx=1:framerate=30", args);
         Assert.Contains("h264_mf -hw_encoding 1", args);
         Assert.Contains("-g 60", args); // chunks can only start at a keyframe
-
-        // ddagrab reads whole monitors, so a single window falls back to gdigrab.
-        var window = string.Join(' ', RecordingCommandBuilder.BuildRecordArguments(spec with { WindowTitle = "Editor" }, "chunk_%03d.mp4", null));
-        Assert.Contains("gdigrab", window);
-        Assert.Contains("libx264", window);
     }
 }

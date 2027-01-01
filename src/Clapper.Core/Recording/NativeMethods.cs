@@ -3,7 +3,7 @@ using System.Runtime.Versioning;
 
 namespace Clapper.Core.Recording;
 
-/// <summary>The few Win32 calls Clapper needs to know monitors, the front window, and that something was typed.</summary>
+/// <summary>The few Win32 calls Clapper needs to know monitors, windows, and that something was typed.</summary>
 [SupportedOSPlatform("windows")]
 internal static class NativeMethods
 {
@@ -51,8 +51,25 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern uint GetWindowThreadProcessId(nint window, out uint processId);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern nint FindWindowW(string? className, string windowName);
+    public delegate bool WindowCallback(nint window, nint data);
+
+    [DllImport("user32.dll")]
+    public static extern bool EnumWindows(WindowCallback callback, nint data);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsWindowVisible(nint window);
+
+    /// <summary>True for a minimized window.</summary>
+    [DllImport("user32.dll")]
+    public static extern bool IsIconic(nint window);
+
+    public const int Restore = 9;
+
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(nint window, int command);
+
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(nint window);
 
     [DllImport("user32.dll")]
     public static extern bool GetClientRect(nint window, out Rectangle rectangle);

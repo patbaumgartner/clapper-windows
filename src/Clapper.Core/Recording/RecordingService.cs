@@ -226,6 +226,11 @@ public sealed class RecordingService : IDisposable
             cameraDevice = FirstDevice(_recorder.ListDevices(), isVideo: true, "camera");
         }
 
+        if (OperatingSystem.IsWindows() && !spec.TestPattern)
+        {
+            spec = WindowFinder.Resolve(spec);
+        }
+
         return _recorder.ChooseMethod(spec with { MicDevice = micDevice, CameraDevice = cameraDevice });
     }
 

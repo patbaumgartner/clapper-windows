@@ -10,7 +10,7 @@ public sealed record RecordingSpec
     /// <summary>Capture the screen (whole desktop, or one window when <see cref="WindowTitle"/> is set).</summary>
     public bool RecordScreen { get; init; } = true;
 
-    /// <summary>Window title to capture; null means the whole desktop. Windows only (gdigrab).</summary>
+    /// <summary>Window title to capture; null means the screen. <see cref="WindowFinder"/> turns it into a <see cref="Region"/>. Windows only.</summary>
     public string? WindowTitle { get; init; }
 
     /// <summary>
@@ -21,7 +21,7 @@ public sealed record RecordingSpec
 
     public int Framerate { get; init; } = 30;
 
-    /// <summary>Part of the desktop to capture, usually one monitor; null captures everything.</summary>
+    /// <summary>Part of the desktop to capture, usually one monitor, or a window; null captures everything.</summary>
     public CaptureRegion? Region { get; init; }
 
     /// <summary>How the screen is read. Chosen per machine by <see cref="CaptureProbe"/>; the default works everywhere.</summary>
@@ -29,6 +29,9 @@ public sealed record RecordingSpec
 
     /// <summary>Which output of the graphics card <see cref="CaptureMethod.Gpu"/> reads.</summary>
     public int GpuOutput { get; init; }
+
+    /// <summary>The part of that output to record, counted from its own corner; null records all of it.</summary>
+    public CaptureRegion? GpuPart { get; init; }
 
     /// <summary>Size of the synthetic test pattern in pixels.</summary>
     public int Width { get; init; } = 1280;
@@ -89,7 +92,7 @@ public readonly record struct CaptureRegion(int X, int Y, int Width, int Height)
 /// <summary>Ways to read the screen on Windows.</summary>
 public enum CaptureMethod
 {
-    /// <summary>gdigrab: works on every PC and for single windows, but manages only a few frames per second in 4K.</summary>
+    /// <summary>gdigrab: works on every PC, but manages only a few frames per second in 4K.</summary>
     Gdi,
 
     /// <summary>ddagrab: the graphics card copies the picture, the processor encodes it.</summary>

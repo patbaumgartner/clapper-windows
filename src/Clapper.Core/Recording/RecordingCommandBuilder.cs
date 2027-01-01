@@ -32,6 +32,11 @@ public static partial class RecordingCommandBuilder
             throw new ArgumentException("A recording needs a screen or a test pattern as its video source.", nameof(spec));
         }
 
+        if (spec is { WindowTitle: not null, Platform: CapturePlatform.Windows, TestPattern: false })
+        {
+            throw new ArgumentException("The window has to be looked up first, see WindowFinder.", nameof(spec));
+        }
+
         if (spec.RecordCamera && cameraOutputPath is null)
         {
             throw new ArgumentException("Recording a camera needs an output path for the camera file.", nameof(spec));
@@ -145,19 +150,16 @@ public static partial class RecordingCommandBuilder
             return;
         }
 
-        if (spec.Method != CaptureMethod.Gdi && spec.WindowTitle is null)
+        if (spec.Method != CaptureMethod.Gdi)
         {
-            arguments.AddRange(["-f", "lavfi", "-i", $"ddagrab=output_idx={Int(spec.GpuOutput)}:framerate={Fmt(spec.Framerate)}"]);
+            var part = spec.GpuPart is { } p
+                ? $":offset_x={Int(p.X)}:offset_y={Int(p.Y)}:video_size={Size(p.Width, p.Height)}"
+                : string.Empty;
+            arguments.AddRange(["-f", "lavfi", "-i", $"ddagrab=output_idx={Int(spec.GpuOutput)}:framerate={Fmt(spec.Framerate)}{part}"]);
             return;
         }
 
         arguments.AddRange(["-f", "gdigrab", "-framerate", Fmt(spec.Framerate)]);
-        if (spec.WindowTitle is { } window)
-        {
-            arguments.AddRange(["-i", $"title={window}"]);
-            return;
-        }
-
         if (spec.Region is { } region)
         {
             arguments.AddRange(["-offset_x", Int(region.X), "-offset_y", Int(region.Y), "-video_size", Size(region.Width, region.Height)]);
@@ -241,7 +243,7 @@ public static partial class RecordingCommandBuilder
         const string evenSize = "crop=trunc(iw/2)*2:trunc(ih/2)*2";
         var report = reportStart ? ReportStart : string.Empty;
         var fps = $"{report}fps={Fmt(spec.Framerate)}";
-        var isGpu = !spec.TestPattern && spec.WindowTitle is null && spec.Platform == CapturePlatform.Windows;
+        var isGpu = !spec.TestPattern && spec.Platform == CapturePlatform.Windows;
 
         if (isGpu && spec.Method == CaptureMethod.GpuEncoded)
         {

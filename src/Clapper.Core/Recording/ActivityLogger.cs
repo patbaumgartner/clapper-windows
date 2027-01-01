@@ -105,7 +105,7 @@ public sealed class ActivityLogger : IDisposable
     /// <summary>The click as a fraction of the recorded frame, or null when it landed outside of it.</summary>
     private (double X, double Y)? PositionInFrame(NativeMethods.Point point)
     {
-        if (CapturedArea() is not { Width: > 0, Height: > 0 } area)
+        if (_spec.Region is not { Width: > 0, Height: > 0 } area)
         {
             return null;
         }
@@ -113,23 +113,6 @@ public sealed class ActivityLogger : IDisposable
         var x = (double)(point.X - area.X) / area.Width;
         var y = (double)(point.Y - area.Y) / area.Height;
         return x is >= 0 and <= 1 && y is >= 0 and <= 1 ? (Math.Round(x, 4), Math.Round(y, 4)) : null;
-    }
-
-    private CaptureRegion? CapturedArea()
-    {
-        if (_spec.WindowTitle is not { } title)
-        {
-            return _spec.Region;
-        }
-
-        // Looked up for every click, because a window can move while it is being recorded.
-        var window = NativeMethods.FindWindowW(null, title);
-        var origin = default(NativeMethods.Point);
-        return window != 0
-            && NativeMethods.GetClientRect(window, out var client)
-            && NativeMethods.ClientToScreen(window, ref origin)
-                ? new CaptureRegion(origin.X, origin.Y, client.Right, client.Bottom)
-                : null;
     }
 
     private void LogFocusChange()

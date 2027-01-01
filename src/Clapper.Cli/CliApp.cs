@@ -1051,7 +1051,7 @@ public static class CliApp
             Record and import:
               record <projectId> [--title <t>]        Record the screen until Ctrl+C [--duration <seconds>] [--fps 30]
                   --monitor <n|all>                   Which monitor (default: the main one)
-                  --window <title>                    One window instead of a monitor
+                  --window <title>                    One window, found by a part of its title
                   --mic, --mic-device <name>          Your voice
                   --system-sound                      What the computer plays: videos, calls, notifications
                   --camera, --camera-device <name>    Your camera, kept as a separate file
