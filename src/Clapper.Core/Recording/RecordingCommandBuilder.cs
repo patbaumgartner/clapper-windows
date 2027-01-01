@@ -10,6 +10,7 @@ namespace Clapper.Core.Recording;
 /// <list type="bullet">
 /// <item>screen via ddagrab or gdigrab on Windows, x11grab on Linux, or a synthetic test pattern;</item>
 /// <item>microphone and camera via DirectShow, or PulseAudio and V4L2 on Linux;</item>
+/// <item>system sound via PulseAudio on Linux; on Windows <see cref="SystemSoundRecorder"/> records it and it is mixed in at the end;</item>
 /// <item>crash-safe chunked MP4 output (the segment muxer) that a later concat pass finalizes;</item>
 /// <item>device enumeration parsing for <c>ffmpeg -list_devices</c>.</item>
 /// </list>
@@ -42,9 +43,22 @@ public static partial class RecordingCommandBuilder
                 "Clapper records on Windows and on Linux with X11. Here, record with another tool and import the file with: clapper add <projectId> <video>");
         }
 
+        if (spec.Platform == CapturePlatform.Unsupported && spec.RecordSystemSound)
+        {
+            throw new InvalidOperationException("The sound of this computer can only be recorded on Windows and Linux. Record without it.");
+        }
+
         var arguments = new List<string> { "-y", "-hide_banner" };
-        AddVideoInput(arguments, spec);
-        var nextInput = 1;
+        var nextInput = 0;
+
+        // Every input starts at zero in the video, whenever it began. Opening a microphone takes up to
+        // two seconds, so the screen comes last: the other way round the voice was that much too early.
+        var cameraInput = -1;
+        if (spec.RecordCamera)
+        {
+            AddCameraInput(arguments, spec);
+            cameraInput = nextInput++;
+        }
 
         var audioInput = -1;
         if (spec.RecordMic)
@@ -53,26 +67,32 @@ public static partial class RecordingCommandBuilder
             audioInput = nextInput++;
         }
 
-        var cameraInput = -1;
-        if (spec.RecordCamera)
+        var systemSoundInput = -1;
+        if (spec is { RecordSystemSound: true, Platform: CapturePlatform.LinuxX11 })
         {
-            AddCameraInput(arguments, spec);
-            cameraInput = nextInput;
+            arguments.AddRange(SystemSoundInput);
+            systemSoundInput = nextInput++;
         }
+
+        var screenInput = nextInput;
+        AddVideoInput(arguments, spec);
 
         // --- main output: the take, chunked for crash safety --------------
-        arguments.AddRange(["-map", "0:v"]);
-        if (audioInput >= 0)
+        arguments.AddRange(["-map", $"{Int(screenInput)}:v"]);
+        if (audioInput >= 0 && systemSoundInput >= 0)
         {
-            arguments.AddRange(["-map", $"{audioInput.ToString(CultureInfo.InvariantCulture)}:a"]);
+            arguments.AddRange(["-filter_complex", MixFilter($"{Int(audioInput)}:a", $"{Int(systemSoundInput)}:a", KeepInStep), "-map", "[sound]"]);
+        }
+        else if (Math.Max(audioInput, systemSoundInput) is >= 0 and var onlyInput)
+        {
+            arguments.AddRange(["-map", $"{Int(onlyInput)}:a", "-af", KeepInStep]);
         }
 
-        AddScreenEncoder(arguments, spec);
+        AddScreenEncoder(arguments, spec, reportStart: spec is { RecordSystemSound: true, Platform: CapturePlatform.Windows });
 
-        if (audioInput >= 0)
+        if (audioInput >= 0 || systemSoundInput >= 0)
         {
-            // The microphone and the screen run on different clocks; async keeps an hour in sync.
-            arguments.AddRange(["-af", "aresample=async=1000", "-c:a", "aac", "-b:a", "192k"]);
+            arguments.AddRange(["-c:a", "aac", "-b:a", "192k"]);
         }
         else
         {
@@ -84,7 +104,7 @@ public static partial class RecordingCommandBuilder
         // --- camera output: its own file, chunked the same way --------------
         if (spec.RecordCamera)
         {
-            arguments.AddRange(["-map", $"{cameraInput.ToString(CultureInfo.InvariantCulture)}:v"]);
+            arguments.AddRange(["-map", $"{Int(cameraInput)}:v"]);
             AddVideoEncoder(arguments, spec);
             arguments.Add("-an");
             AddChunkedOutput(arguments, spec, cameraOutputPath!);
@@ -160,6 +180,32 @@ public static partial class RecordingCommandBuilder
             : ["-f", "dshow", "-rtbufsize", "64M", "-audio_buffer_size", "50", "-i", $"audio={device}"]);
     }
 
+    /// <summary>What the default playback device plays, as PulseAudio and PipeWire offer it.</summary>
+    private static readonly string[] SystemSoundInput = ["-f", "pulse", "-i", "@DEFAULT_MONITOR@"];
+
+    /// <summary>A moment of the system sound, written nowhere: tells whether it can be recorded. Linux only.</summary>
+    public static IReadOnlyList<string> BuildSystemSoundProbeArguments() =>
+        ["-hide_banner", "-v", "error", .. SystemSoundInput, "-t", "0.1", "-f", "null", "-"];
+
+    /// <summary>Sound devices and the screen run on different clocks; async keeps an hour in sync.</summary>
+    private const string KeepInStep = "aresample=async=1000";
+
+    /// <summary>
+    /// Both sounds in one track called [sound], each as loud as it was (amix would halve them). The
+    /// limiter only acts where the two together would be too loud to fit.
+    /// </summary>
+    /// <param name="voice">Input of the microphone.</param>
+    /// <param name="system">Input of the system sound.</param>
+    /// <param name="systemFilter">What happens to the system sound before the two are mixed.</param>
+    /// <param name="isMono">ffmpeg makes mono quieter when it turns it into stereo; copying the channel does not.</param>
+    private static string MixFilter(string voice, string system, string systemFilter, bool isMono = false)
+    {
+        const string stereo = "aformat=sample_rates=48000:channel_layouts=stereo";
+        return $"[{voice}]{KeepInStep}{(isMono ? ",pan=stereo|c0=c0|c1=c0" : string.Empty)},{stereo}[voice];"
+            + $"[{system}]{systemFilter},{stereo}[system];"
+            + "[voice][system]amix=inputs=2:normalize=0,alimiter=limit=0.95:level=disabled[sound]";
+    }
+
     private static void AddCameraInput(List<string> arguments, RecordingSpec spec)
     {
         var device = spec.CameraDevice ?? throw new ArgumentException(
@@ -186,11 +232,13 @@ public static partial class RecordingCommandBuilder
     /// Filters and encoder for the screen. The Windows encoder converts to BT.601 on the graphics card
     /// and mislabels the result, so the label is set by hand (measured against a color card).
     /// </summary>
-    internal static void AddScreenEncoder(List<string> arguments, RecordingSpec spec)
+    /// <param name="reportStart">Let ffmpeg say when the first frame was captured, see <see cref="ParsePictureStart"/>.</param>
+    internal static void AddScreenEncoder(List<string> arguments, RecordingSpec spec, bool reportStart = false)
     {
         // H.264 needs even sides and a window can have any size: drop the odd pixel row or column.
         const string evenSize = "crop=trunc(iw/2)*2:trunc(ih/2)*2";
-        var fps = $"fps={Fmt(spec.Framerate)}";
+        var report = reportStart ? ReportStart : string.Empty;
+        var fps = $"{report}fps={Fmt(spec.Framerate)}";
         var isGpu = !spec.TestPattern && spec.WindowTitle is null && spec.Platform == CapturePlatform.Windows;
 
         if (isGpu && spec.Method == CaptureMethod.GpuEncoded)
@@ -205,7 +253,7 @@ public static partial class RecordingCommandBuilder
 
         arguments.AddRange(["-vf", isGpu && spec.Method == CaptureMethod.Gpu
             ? $"{fps},hwdownload,format=bgra,{evenSize},{ToTaggedBt709}"
-            : $"{evenSize},{ToTaggedBt709}"]);
+            : $"{report}{evenSize},{ToTaggedBt709}"]);
         AddVideoEncoder(arguments, spec, preset: isGpu ? "superfast" : "veryfast");
     }
 
@@ -283,6 +331,33 @@ public static partial class RecordingCommandBuilder
     /// <summary>Arguments that concatenate chunked recordings into one MP4 without re-encoding.</summary>
     public static IReadOnlyList<string> BuildConcatArguments(string listFilePath, string outputPath) =>
         ["-y", "-f", "concat", "-safe", "0", "-i", listFilePath, "-c", "copy", outputPath];
+
+    /// <summary>
+    /// Like <see cref="BuildConcatArguments"/>, and mixes in the system sound. The picture is still
+    /// copied. Sound that ends early is followed by silence, sound that is too long ends with the picture.
+    /// </summary>
+    /// <param name="voiceChannels">Channels of the microphone in the chunks; 0 when none was recorded.</param>
+    public static IReadOnlyList<string> BuildConcatArguments(string listFilePath, string soundPath, int voiceChannels, string outputPath) =>
+        ["-y", "-f", "concat", "-safe", "0", "-i", listFilePath,
+            "-f", "s16le", "-ar", Int(SoundTrackWriter.SampleRate), "-ac", Int(SoundTrackWriter.Channels), "-i", soundPath,
+            "-filter_complex", voiceChannels > 0 ? MixFilter("0:a", "1:a", "apad", isMono: voiceChannels == 1) : "[1:a]apad[sound]",
+            "-map", "0:v", "-map", "[sound]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", outputPath];
+
+    /// <summary>
+    /// For four seconds, print the time of day minus the time in the video for each frame. Frames can
+    /// only be late, so the smallest number is when the recording began.
+    /// </summary>
+    private const string ReportStart = "select='if(lt(t,4),print(time(0)-t),1)',";
+
+    /// <summary>Reads one line of <see cref="ReportStart"/> from ffmpeg's output; null for every other line.</summary>
+    public static DateTimeOffset? ParsePictureStart(string line) =>
+        PictureStartLine().Match(line) is { Success: true } match
+        && double.TryParse(match.Groups["seconds"].Value, CultureInfo.InvariantCulture, out var seconds)
+            ? DateTimeOffset.UnixEpoch.AddSeconds(seconds)
+            : null;
+
+    [GeneratedRegex(@"^(\[Eval @ [^\]]*\] )?(?<seconds>\d{9,11}\.\d{6})$")]
+    private static partial Regex PictureStartLine();
 
     private static string Fmt(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
 

@@ -56,6 +56,9 @@ public sealed record RecordingSpec
     /// <summary>Device name of the microphone; null picks the first audio device.</summary>
     public string? MicDevice { get; init; }
 
+    /// <summary>Record what the computer plays: videos, calls, notifications. Mixed with the microphone into one track.</summary>
+    public bool RecordSystemSound { get; init; }
+
     /// <summary>Record the default (or named) camera as its own video file beside the take.</summary>
     public bool RecordCamera { get; init; }
 
@@ -99,10 +102,10 @@ public enum CaptureMethod
 /// <summary>Systems Clapper can record on.</summary>
 public enum CapturePlatform
 {
-    /// <summary>gdigrab for the screen, DirectShow for microphone and camera.</summary>
+    /// <summary>gdigrab for the screen, DirectShow for microphone and camera, WASAPI for what the PC plays.</summary>
     Windows,
 
-    /// <summary>x11grab for the screen, PulseAudio for the microphone, V4L2 for the camera.</summary>
+    /// <summary>x11grab for the screen, PulseAudio for microphone and system sound, V4L2 for the camera.</summary>
     LinuxX11,
 
     /// <summary>No screen capture; test patterns and imported videos still work.</summary>
