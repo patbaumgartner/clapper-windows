@@ -44,7 +44,7 @@ It lists what works and how to get what is missing.
    | Stop | Ctrl+Shift+F9 | Saves the take. |
 
 4. Press **Suggest edits**. Select a suggestion to see it in the preview, then accept it or keep things as they are.
-5. Press **Export**.
+5. Press **Export**. With more than one take, **Video** lets you choose between this take and all of them in one video.
 
 To change when an edit starts or ends, select it and drag its edges on the timeline. Chapters can be dragged by their dot.
 
@@ -95,6 +95,17 @@ clapper export <project> --profiles youtube,shorts --captions srt --background b
 ```
 
 `<project>` is the id that `clapper new` and `clapper list` print. A project with several takes also needs `--take <id>`.
+
+Recorded in several takes? One video from all of them, each with its own edits:
+
+```powershell
+clapper export <project> --all-takes                     # as they were recorded
+clapper export <project> --takes <id>,<id>               # these, in this order
+clapper chapters <project> --all-takes --youtube         # chapters to paste into YouTube
+```
+
+Your chapters move along. If you made none, the title of each take becomes one.
+
 `clapper --help` lists everything.
 
 Already have a video from OBS or the Game Bar? `clapper add <project> --video path\to\video.mp4`, or drop it into the app.
