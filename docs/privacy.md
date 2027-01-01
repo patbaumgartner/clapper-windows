@@ -18,13 +18,14 @@ Everything is in `Videos\Clapper` (or `CLAPPER_ROOT`):
 |---|---|
 | `project.json`, `takes/*/meta.json` | Names, times, resolution |
 | `takes/*/video.mp4`, `camera.mp4` | Your recording |
+| `takes/*/system-sound.pcm` | What your PC played, while recording with that switched on. Deleted once it is part of the video |
 | `takes/*/events.jsonl` | What you did, see below |
 | `takes/*/transcript.json` | What you said, if you transcribed it |
 | `edits/`, `exports/`, `brandkits/` | Suggestions, decisions, finished videos, colors |
 
 Two things live elsewhere:
 
-- **Settings** of the app (last screen, microphone and camera): `%APPDATA%\Clapper\settings.json`.
+- **Settings** of the app (last screen, microphone and camera, and which switches were on): `%APPDATA%\Clapper\settings.json`.
 - **Staged events** of the shell log and the VS Code extension, only if you installed them: `%LOCALAPPDATA%\Clapper\staging`
   (`~/.clapper/staging` on Linux and macOS). They are commands you ran *whether or not* a recording was running, with secrets masked.
   Clapper picks out what belongs to a take and drops entries older than 14 days whenever it reads the file.
@@ -44,6 +45,11 @@ Delete these folders and nothing is left. Audio extracted for whisper goes to th
 
 **Secrets are masked before anything is written.** API keys, tokens, passwords in options, variables, URLs and connection strings become
 `[redacted]`; see [the event log](event-log.md#secret-masking). Masking recognizes shapes, so an unusual secret can slip through.
+
+## The sound of your PC
+
+Off by default. "Record the sound of this PC" / `--system-sound` records everything the PC plays, from every program: notifications, and the voices of others in a call.
+Ask them first.
 
 ## What this does not protect against
 

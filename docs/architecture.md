@@ -37,6 +37,7 @@ The preview and the export start from the same `RenderSegment` list and the same
 | `Storage/EventIngest`, `TakeImporter` | Events from outside; videos from outside |
 | `Recording/RecordingService` | A recording from start to saved take, and recovery after a crash |
 | `Recording/CaptureProbe`, `RecordingCommandBuilder` | Finds the fastest way to read the screen; builds the ffmpeg command |
+| `Recording/SystemSoundRecorder`, `SoundTrackWriter` | What the PC plays (Windows), and keeping it in step with the picture |
 | `Recording/ActivityLogger` | Front window, key counts, clicks (Windows) |
 | `Transcription/*` | Runs whisper, reads its output, corrects word times against the real silences |
 | `Editing/RoughCutEngine` | Transcript and events in, suggestions out. A pure function |
