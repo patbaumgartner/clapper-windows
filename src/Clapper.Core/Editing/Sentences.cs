@@ -50,11 +50,13 @@ public static class Sentences
                 .ToList();
         }
 
+        // "am 3. Mai" in German, but "See you in week 3. Bye." in English.
+        var hasOrdinals = transcript.Language.StartsWith("de", StringComparison.OrdinalIgnoreCase);
         var sentences = new List<Sentence>();
         var first = 0;
         for (var i = 0; i < words.Count; i++)
         {
-            if (i == words.Count - 1 || Ends(words[i], words[i + 1]) || i - first + 1 >= MostWords)
+            if (i == words.Count - 1 || Ends(words[i], words[i + 1], hasOrdinals) || i - first + 1 >= MostWords)
             {
                 sentences.Add(new Sentence(sentences.Count + 1, words[first].Start, words[i].End, words.GetRange(first, i - first + 1)));
                 first = i + 1;
@@ -64,7 +66,7 @@ public static class Sentences
         return sentences;
     }
 
-    private static bool Ends(TranscriptWord word, TranscriptWord next)
+    private static bool Ends(TranscriptWord word, TranscriptWord next, bool hasOrdinals)
     {
         if (next.Start - word.End >= PauseThatEnds)
         {
@@ -77,8 +79,12 @@ public static class Sentences
             return true;
         }
 
-        // "3." in "am 3. Mai" and "z.B." end with a dot, but not a sentence.
-        return text.EndsWith('.') && !Abbreviations.Contains(text.TrimStart('(')) && !text[..^1].All(char.IsDigit);
+        if (!text.EndsWith('.') || Abbreviations.Contains(text.TrimStart('(')))
+        {
+            return false;
+        }
+
+        return !text[..^1].All(char.IsDigit) || !(hasOrdinals || char.IsLower(next.Text.Trim().FirstOrDefault()));
     }
 
     /// <summary>

@@ -36,10 +36,13 @@ public sealed class SentencesTests
     [Fact]
     public void Dots_that_do_not_end_a_sentence_are_known()
     {
-        var sentences = Sentences.Split(Say("Am 3. Mai lernen wir z.B. Scrum kennen. Was ist das? Gut | und weiter"));
+        var german = Say("Am 3. Mai lernen wir z.B. Scrum kennen. Was ist das? Gut | und weiter");
+        german.Language = "de";
+        var sentences = Sentences.Split(german);
 
         Assert.Equal(["Am 3. Mai lernen wir z.B. Scrum kennen.", "Was ist das?", "Gut", "und weiter"], sentences.Select(s => s.Text));
         Assert.Equal([1, 2, 3, 4], sentences.Select(s => s.Number));
+        Assert.Equal(["Welcome to week 3.", "Today we start."], Sentences.Split(Say("Welcome to week 3. Today we start.")).Select(s => s.Text));
     }
 
     [Fact]
