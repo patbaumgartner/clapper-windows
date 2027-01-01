@@ -28,6 +28,7 @@ public sealed class RecordingViewModel : ObservableObject, IDisposable
         _settingsPath = settingsPath ?? AppSettings.DefaultPath;
         _settings = AppSettings.Load(_settingsPath);
         _createService = createService ?? (() => new RecordingService(store));
+        _systemSound = _settings.UseSystemSound;
         _followClicks = _settings.FollowClicks;
         _logActivity = _settings.LogActivity;
 
@@ -54,6 +55,9 @@ public sealed class RecordingViewModel : ObservableObject, IDisposable
 
     private string _camera = NoCamera;
     public string Camera { get => _camera; set => Set(ref _camera, value ?? NoCamera); }
+
+    private bool _systemSound;
+    public bool SystemSound { get => _systemSound; set => Set(ref _systemSound, value); }
 
     private bool _followClicks;
     public bool FollowClicks { get => _followClicks; set => Set(ref _followClicks, value); }
@@ -124,6 +128,7 @@ public sealed class RecordingViewModel : ObservableObject, IDisposable
         Region = Display?.Region,
         RecordMic = Microphone != NoMicrophone,
         MicDevice = Microphone == NoMicrophone ? null : Microphone,
+        RecordSystemSound = SystemSound,
         RecordCamera = Camera != NoCamera,
         CameraDevice = Camera == NoCamera ? null : Camera,
         LogActivity = LogActivity,
@@ -218,9 +223,10 @@ public sealed class RecordingViewModel : ObservableObject, IDisposable
 
         _main.SelectTake(projectId, takeId);
         var events = ingested > 0 ? $" {ingested} events from your shell and editor came along." : string.Empty;
+        var warning = outcome.Warning is null ? string.Empty : $" {outcome.Warning}";
         _main.Notify(endedByItself
-            ? $"The recording stopped on its own after {Format.Length(outcome.DurationSeconds)}. What was recorded is safe.{events}"
-            : $"Recorded {Format.Length(outcome.DurationSeconds)}.{events}");
+            ? $"The recording stopped on its own after {Format.Length(outcome.DurationSeconds)}. What was recorded is safe.{events}{warning}"
+            : $"Recorded {Format.Length(outcome.DurationSeconds)}.{events}{warning}");
     }
 
     private void MarkChapter()
@@ -251,6 +257,7 @@ public sealed class RecordingViewModel : ObservableObject, IDisposable
             UseMicrophone = Microphone != NoMicrophone,
             Microphone = Microphone == NoMicrophone ? _settings.Microphone : Microphone,
             Camera = Camera == NoCamera ? null : Camera,
+            UseSystemSound = SystemSound,
             FollowClicks = FollowClicks,
             LogActivity = LogActivity,
         };

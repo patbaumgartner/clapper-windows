@@ -14,6 +14,8 @@ public sealed record AppSettings
 
     public bool UseMicrophone { get; init; } = true;
 
+    public bool UseSystemSound { get; init; }
+
     public bool FollowClicks { get; init; }
 
     public bool LogActivity { get; init; } = true;
