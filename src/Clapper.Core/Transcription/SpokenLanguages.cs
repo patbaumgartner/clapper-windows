@@ -3,7 +3,11 @@ using System.Globalization;
 namespace PatBaumgartner.Clapper.Core.Transcription;
 
 /// <summary>A language whisper can write down.</summary>
-public sealed record SpokenLanguage(string Code, string Name);
+public sealed record SpokenLanguage(string Code, string Name)
+{
+    /// <summary>What a list shows.</summary>
+    public override string ToString() => Name;
+}
 
 /// <summary>The languages of the multilingual whisper models.</summary>
 public static class SpokenLanguages

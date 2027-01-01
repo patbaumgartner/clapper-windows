@@ -237,7 +237,7 @@
                         <TextBlock Text="Edit by reading" Style="{StaticResource Headline}" HorizontalAlignment="Center" Margin="0,14,0,6"/>
                         <TextBlock Style="{StaticResource Note}" TextAlignment="Center"
                                    Text="Clapper writes down what you said. Then you cut whole sentences as if it was a text."/>
-                        <ComboBox ItemsSource="{Binding Review.Languages}" DisplayMemberPath="Name" SelectedValuePath="Code" SelectedValue="{Binding Review.SpokenLanguage}"
+                        <ComboBox ItemsSource="{Binding Review.Languages}" SelectedValuePath="Code" SelectedValue="{Binding Review.SpokenLanguage}"
                                   Width="200" HorizontalAlignment="Center" Margin="0,16,0,0" AutomationProperties.Name="Spoken language"/>
                         <Button Content="Turn speech into text" Command="{Binding Review.ListenCommand}" Style="{StaticResource Primary}"
                                 Width="200" HorizontalAlignment="Center" Margin="0,8,0,0" Padding="16,8"/>
