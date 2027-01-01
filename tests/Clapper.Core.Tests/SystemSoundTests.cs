@@ -105,22 +105,31 @@ public sealed class SystemSoundTests : IDisposable
 
         var store = new ProjectStore(Path.Combine(_root, "store"));
         var project = store.CreateProject("Sound");
-        using var service = new RecordingService(store, new ScreenRecorder());
+        using var service = new RecordingService(store, _recorder);
         var takeId = service.Start(
             new RecordingSpec { TestPattern = true, RecordSystemSound = true, RecordMic = withVoice, Width = 320, Height = 180 }, project.Id, "Take");
-        Thread.Sleep(2500); // nothing plays: this pause has to keep its length
+        Thread.Sleep(2500);
         var playedAt = DateTimeOffset.UtcNow;
         Play(tone);
-        Thread.Sleep(1000);
+        Thread.Sleep(1500); // nothing plays: this pause has to keep its length
+        var playedAgainAt = DateTimeOffset.UtcNow;
+        Play(tone);
+        Thread.Sleep(500);
         service.Stop();
         var outcome = service.Finish(project.Id, takeId);
         Assert.True(outcome.Success, outcome.Error);
         Assert.Null(outcome.Warning);
 
         var sound = Decode(outcome.VideoPath!);
-        var heardAt = FirstHeard(sound, SystemPitch);
-        var expectedAt = (playedAt - store.LoadTake(project.Id, takeId)!.StartedAt).TotalSeconds;
-        Assert.InRange(heardAt, expectedAt - 0.3, expectedAt + 0.7); // starting the player takes a moment
+        var heardAt = FirstHeard(sound, SystemPitch, from: 0);
+        var heardAgainAt = FirstHeard(sound, SystemPitch, from: heardAt + 1.5);
+        var (start, margin) = _recorder.PictureStart is { } measured
+            ? (measured, 0.1) // nothing can be heard before it was played
+            : (store.LoadTake(project.Id, takeId)!.StartedAt, 0.5);
+        var expectedAt = (playedAt - start).TotalSeconds;
+        Assert.InRange(heardAt, expectedAt - margin, expectedAt + 1.5); // wireless headphones take a while to wake up
+        var pause = (playedAgainAt - playedAt).TotalSeconds;
+        Assert.InRange(heardAgainAt - heardAt, pause - 1.2, pause + 0.4); // and may be awake the second time
         Assert.InRange(Loudness(sound, SystemPitch, heardAt + 0.1, heardAt + 0.8), 0.005, 0.08);
         Assert.InRange(Loudness(sound, SystemPitch, 0.1, heardAt - 0.2), 0, 0.002);
         Assert.InRange(Loudness(sound, SystemPitch, heardAt + 1.2, heardAt + 1.5), 0, 0.002);
@@ -182,9 +191,9 @@ public sealed class SystemSoundTests : IDisposable
         return amplitudes.DefaultIfEmpty().Average();
     }
 
-    private static double FirstHeard(double[] sound, int pitch)
+    private static double FirstHeard(double[] sound, int pitch, double from)
     {
-        for (var at = 0.0; at < (double)sound.Length / Rate; at += 0.01)
+        for (var at = from; at < (double)sound.Length / Rate; at += 0.01)
         {
             if (Loudness(sound, pitch, at, at + 0.05) > 0.01)
             {
