@@ -109,7 +109,7 @@ public static partial class CliApp
         var take = ResolveTake(store, project, options.Value("take"));
 
         stdout.WriteLine("Looking for slides. A long take needs a few minutes…");
-        var chapters = new SlideChapters(new ProcessRunner(), options.Value("ffmpeg")).Suggest(store, project.Id, take);
+        var chapters = new SlideChapters(new ProcessRunner(), options.Value("ffmpeg")).Suggest(store, project.Id, take, ProgressBar());
         foreach (var chapter in chapters)
         {
             stdout.WriteLine($"  {chapter.Id}  {Clock(chapter.Start),7}  {chapter.Text}");

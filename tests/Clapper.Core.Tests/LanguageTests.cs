@@ -152,4 +152,12 @@ public sealed class LanguageTests
         Skip.IfNot(OperatingSystem.IsWindows(), "The fonts are those of Windows.");
         Assert.EndsWith(font, FfmpegCommandBuilder.ResolveTitleFont(title), StringComparison.OrdinalIgnoreCase);
     }
+
+    [Theory]
+    [InlineData("[00:00:06.560 --> 00:00:11.820]   36 der 116 Teilnehmer", 11.82)]
+    [InlineData("[00:59:58.000 --> 01:00:02.500]  text", 3602.5)]
+    [InlineData("whisper_init: loading", null)]
+    [InlineData("", null)]
+    public void What_was_heard_so_far_is_read_from_the_output(string line, double? seconds) =>
+        Assert.Equal(seconds, TranscriptionService.HeardUntil(line));
 }

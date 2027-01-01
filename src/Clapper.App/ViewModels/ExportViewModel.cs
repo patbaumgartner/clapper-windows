@@ -144,8 +144,8 @@ public sealed class ExportViewModel : ObservableObject
             for (var i = 0; i < profiles.Count; i++)
             {
                 var index = i;
-                var progress = new DirectProgress(share => _main.Shell.OnUi(() =>
-                    _main.ReportProgress($"Exporting for {profiles[index].Name}…", (index + share) / profiles.Count)));
+                var overall = _main.ProgressOf($"Exporting for {profiles[index].Name}…");
+                var progress = new Share(overall, index, profiles.Count);
 
                 last = joinsTakes
                     ? _service.ExportJoined(_store, project.Id, takeIds: null, profiles[i].Profile, options: options, progress: progress, cancellationToken: cancellation)
@@ -166,8 +166,9 @@ public sealed class ExportViewModel : ObservableObject
         }
     }
 
-    private sealed class DirectProgress(Action<double> report) : IProgress<double>
+    /// <summary>One of several exports as a part of the whole.</summary>
+    private sealed class Share(IProgress<double> overall, int index, int count) : IProgress<double>
     {
-        public void Report(double value) => report(value);
+        public void Report(double value) => overall.Report((index + value) / count);
     }
 }

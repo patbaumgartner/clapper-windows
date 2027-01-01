@@ -351,6 +351,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         HasProgress = true;
     }
 
+    /// <summary>Progress of the running work under one text.</summary>
+    public IProgress<double> ProgressOf(string text) => new DirectProgress(share => Shell.OnUi(() => ReportProgress(text, share)));
+
+    private sealed class DirectProgress(Action<double> report) : IProgress<double>
+    {
+        public void Report(double value) => report(value);
+    }
+
     /// <summary>Runs work off the user interface thread. True when it finished; failures become a message.</summary>
     public async Task<bool> RunAsync(string text, Action<CancellationToken> work)
     {

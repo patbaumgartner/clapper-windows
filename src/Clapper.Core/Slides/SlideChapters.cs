@@ -27,14 +27,14 @@ public sealed class SlideChapters(IProcessRunner runner, string? ffmpegPath = nu
     private readonly string _ffmpeg = ffmpegPath ?? ToolLocator.Ffmpeg;
 
     /// <summary>Looks through the take and saves the suggestions. Those of an earlier run that still wait are replaced.</summary>
-    public IReadOnlyList<EditProposal> Suggest(ProjectStore store, string projectId, TakeMeta take, CancellationToken cancellationToken = default)
+    public IReadOnlyList<EditProposal> Suggest(ProjectStore store, string projectId, TakeMeta take, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
         var project = store.LoadProject(projectId) ?? throw new InvalidOperationException($"Project '{projectId}' not found.");
         var video = ExportService.ResolveVideoPath(store, project, take);
         var folder = Directory.CreateTempSubdirectory("clapper-slides-").FullName;
         try
         {
-            var slides = Longer(Find(video, folder, cancellationToken), take.DurationSeconds);
+            var slides = Longer(Find(video, folder, take.DurationSeconds, progress, cancellationToken), take.DurationSeconds);
             var language = store.LoadTranscript(projectId, take.Id)?.Language ?? "auto";
             var titles = ReadTitles(video, folder, slides, language, cancellationToken);
 
@@ -65,13 +65,14 @@ public sealed class SlideChapters(IProcessRunner runner, string? ffmpegPath = nu
         }
     }
 
-    private IReadOnlyList<double> Find(string video, string folder, CancellationToken cancellationToken)
+    private IReadOnlyList<double> Find(string video, string folder, double duration, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         var file = Path.Combine(folder, "pictures.raw");
+        var furthest = 0.0;
         var result = runner.Run(_ffmpeg,
-            ["-y", "-hide_banner", "-nostats", "-i", video, "-an", "-sn",
+            ["-y", "-hide_banner", "-nostats", "-progress", "pipe:1", "-i", video, "-an", "-sn",
                 "-vf", $"fps={PicturesPerSecond},scale={Width}:{Height}:flags=area,format=gray", "-f", "rawvideo", file],
-            timeout: TimeSpan.FromHours(2), cancellationToken: cancellationToken);
+            timeout: TimeSpan.FromHours(2), onOutputLine: line => FfmpegExporter.ReportProgress(line, duration, progress, ref furthest), cancellationToken: cancellationToken);
         if (!result.Success)
         {
             var lines = result.StdErr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

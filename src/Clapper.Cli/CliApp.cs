@@ -863,7 +863,7 @@ public static partial class CliApp
                 Model = options.Value("model"),
                 ModelPath = options.Value("model-path"),
                 Language = options.Value("language") ?? "auto",
-            });
+            }, ProgressBar());
 
         stdout.WriteLine($"Transcribed {transcript.Words.Count} words in {transcript.Segments.Count} segments (language: {transcript.Language}).");
         stdout.WriteLine($"Saved: {store.TranscriptPath(project.Id, take.Id)}");

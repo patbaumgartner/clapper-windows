@@ -215,7 +215,7 @@ public sealed class FfmpegExporter
         return match.Success ? int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : null;
     }
 
-    private static void ReportProgress(string line, double duration, IProgress<double>? progress, ref double furthest)
+    internal static void ReportProgress(string line, double duration, IProgress<double>? progress, ref double furthest)
     {
         const string key = "out_time_us=";
         if (progress is not null

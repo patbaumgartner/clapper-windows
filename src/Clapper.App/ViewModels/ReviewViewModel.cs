@@ -164,6 +164,8 @@ public sealed class ReviewViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowsNoText));
     }
 
+    private const string ListeningText = "Listening to your take. This stays on your PC.";
+
     private TranscriptionOptions Listening => new() { Language = SpokenLanguage };
 
     public bool CanAcceptAll => ShowsEdits && HasWaiting;
@@ -338,8 +340,8 @@ public sealed class ReviewViewModel : ObservableObject
             return;
         }
 
-        if (await _main.RunAsync("Listening to your take. This stays on your PC.", cancellation =>
-            new TranscriptionService(new ProcessRunner()).Transcribe(_store, project.Id, take.Id, Listening, cancellation)))
+        if (await _main.RunAsync(ListeningText, cancellation =>
+            new TranscriptionService(new ProcessRunner()).Transcribe(_store, project.Id, take.Id, Listening, _main.ProgressOf(ListeningText), cancellation)))
         {
             _listensAgain = false;
             _undo.Clear(); // what was corrected before belongs to the old text
@@ -439,11 +441,11 @@ public sealed class ReviewViewModel : ObservableObject
         _main.Setup.Check();
         var canListen = take.HasAudio && !HasTranscript && !_main.Setup.IsSpeechMissing;
         var found = 0;
-        var done = await _main.RunAsync(canListen ? "Listening to your take. This stays on your PC." : "Looking for edits…", cancellation =>
+        var done = await _main.RunAsync(canListen ? ListeningText : "Looking for edits…", cancellation =>
         {
             if (canListen)
             {
-                new TranscriptionService(new ProcessRunner()).Transcribe(_store, project.Id, take.Id, Listening, cancellation);
+                new TranscriptionService(new ProcessRunner()).Transcribe(_store, project.Id, take.Id, Listening, _main.ProgressOf(ListeningText), cancellation);
             }
 
             found = RoughCutEngine.Run(_store, project.Id, _store.LoadTake(project.Id, take.Id)!).Count;
@@ -475,7 +477,7 @@ public sealed class ReviewViewModel : ObservableObject
 
         var found = 0;
         if (await _main.RunAsync("Looking for new slides…", cancellation =>
-            found = new SlideChapters(new ProcessRunner()).Suggest(_store, project.Id, _store.LoadTake(project.Id, take.Id)!, cancellation).Count))
+            found = new SlideChapters(new ProcessRunner()).Suggest(_store, project.Id, _store.LoadTake(project.Id, take.Id)!, _main.ProgressOf("Looking for new slides…"), cancellation).Count))
         {
             _main.RefreshTakes();
             _main.Notify(found == 0
