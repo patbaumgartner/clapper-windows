@@ -794,6 +794,7 @@ public class CliEndToEndTests : IDisposable
 
         // Simulate the crash: hard-kill the process tree without a graceful stop.
         recorder.KillRecording();
+        var recorded = Clapper.Core.Recording.ScreenRecorder.ListChunks(takeDirectory).Count * 2; // a busy computer may have begun a fourth
 
         var recovered = RunCli("recover", projectId);
         Assert.Equal(0, recovered.ExitCode);
@@ -803,8 +804,8 @@ public class CliEndToEndTests : IDisposable
 
         var probe = ProbeMedia(Path.Combine(takeDirectory, "video.mp4"));
         Assert.True(probe.HasVideo);
-        // Two complete chunks (4s) are guaranteed; a third may or may not have closed by the kill.
-        Assert.InRange(probe.DurationSeconds, 3.5, 6.5);
+        // Every chunk but the last is complete (4s at least); the last may or may not have closed by the kill.
+        Assert.InRange(probe.DurationSeconds, recorded - 2.5, recorded + 0.5);
     }
 
     [Fact]
