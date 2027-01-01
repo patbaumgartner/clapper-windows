@@ -526,6 +526,43 @@ public class CliEndToEndTests : IDisposable
     }
 
     [SkippableFact]
+    public void Export_joins_all_takes_or_the_chosen_ones_in_order()
+    {
+        Skip.If(!Ffmpeg, "ffmpeg is not on PATH.");
+
+        var (projectId, first) = SeedProjectWithVideo(3, "Join project");
+        var video = Path.Combine(new Clapper.Core.Storage.ProjectStore(_root).TakeDirectory(projectId, first.Id), "video.mp4");
+        Assert.Equal(0, RunCli("add", projectId, "--video", video, "--title", "Second").ExitCode);
+        var second = new Clapper.Core.Storage.ProjectStore(_root).ListTakes(projectId)[1];
+
+        var output = Path.Combine(_root, "all.mp4");
+        var all = RunCli("export", "--all-takes", projectId, "--profile", "x", "--out", output);
+        Assert.Equal(0, all.ExitCode);
+        Assert.Contains("Exporting all takes", all.StdOut);
+        Assert.InRange(ProbeMedia(output).DurationSeconds, 5.9, 6.2);
+        Assert.Equal(["Take 1", "Second"], ProbeChapters(output).Select(c => c.Title));
+
+        Assert.Equal(0, RunCli("export", projectId, "--profile", "x", "--takes", $"{second.Id},{first.Id}", "--out", output).ExitCode);
+        Assert.Equal(["Second", "Take 1"], ProbeChapters(output).Select(c => c.Title));
+
+        Assert.Equal("0:00 Take 1\n0:03 Second\n", RunCli("chapters", projectId, "--all-takes", "--youtube").StdOut.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void Joining_takes_explains_what_is_wrong_with_the_request()
+    {
+        var projectId = ProjectIdFrom(RunCli("new", "Join errors").StdOut);
+        Assert.Contains("has no takes", RunCli("export", projectId, "--all-takes").StdErr);
+
+        var take = new Clapper.Core.Storage.ProjectStore(_root).CreateTake(projectId, "Take");
+        Assert.Contains("only one of --take and --all-takes", RunCli("export", projectId, "--all-takes", "--take", take.Id).StdErr);
+        Assert.Contains("only one of --take and --takes", RunCli("export", projectId, "--takes", take.Id, "--take", take.Id).StdErr);
+        Assert.Contains("Take 'nope' not found", RunCli("export", projectId, "--takes", $"{take.Id},nope").StdErr);
+        Assert.Contains("--takes needs take ids", RunCli("export", projectId, "--takes").StdErr);
+        Assert.Contains("listed twice", RunCli("export", projectId, "--takes", $"{take.Id},{take.Id}").StdErr);
+    }
+
+    [SkippableFact]
     public void Frame_command_extracts_a_real_png()
     {
         Skip.If(!Ffmpeg, "ffmpeg is not on PATH.");

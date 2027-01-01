@@ -586,12 +586,21 @@ public static class CliApp
         var store = StoreFor(options);
 
         var project = RequireProject(store, projectId);
-        var take = ResolveTake(store, project, options.Value("take"));
+        var joins = JoinsTakes(store, project, options, out var takeIds);
+        var take = joins ? null : ResolveTake(store, project, options.Value("take"));
 
-        var chapters = ExportService.PreviewChapters(store, project.Id, take.Id);
+        var chapters = take is null
+            ? ExportService.PreviewJoinedChapters(store, project.Id, takeIds)
+            : ExportService.PreviewChapters(store, project.Id, take.Id);
 
         if (chapters.Count == 0)
         {
+            if (take is null)
+            {
+                stdout.WriteLine("No chapters: these takes have nothing to export.");
+                return 0;
+            }
+
             stdout.WriteLine($"No chapters yet. Propose one with: clapper log {project.Id} --take {take.Id} --kind marker --label chapter --text \"Intro\"");
             stdout.WriteLine("…or ask your agent (propose_chapter over MCP), then accept it like any other proposal.");
             return 0;
@@ -608,7 +617,7 @@ public static class CliApp
             return 0;
         }
 
-        stdout.WriteLine($"Chapters of {take.Id} (output time — what the exported file contains):");
+        stdout.WriteLine($"Chapters of {take?.Id ?? "the joined video"} (output time — what the exported file contains):");
         foreach (var (at, title) in chapters)
         {
             stdout.WriteLine($"  {at,8:0.0}s  {title}");
@@ -738,7 +747,9 @@ public static class CliApp
         var store = StoreFor(options);
 
         var project = RequireProject(store, projectId);
-        var take = ResolveTake(store, project, options.Value("take"));
+        var joins = JoinsTakes(store, project, options, out var takeIds);
+        var take = joins ? null : ResolveTake(store, project, options.Value("take"));
+        var what = take?.Id ?? (takeIds is null ? "all takes" : string.Join(" + ", takeIds));
 
         var profiles = ResolveProfiles(options);
         var service = new ExportService(ExporterFor(options));
@@ -761,11 +772,13 @@ public static class CliApp
                 ? options.Value("out")
                 : null; // multi-profile: one timestamped file per profile, named by the store
 
-            stdout.WriteLine($"Exporting {take.Id} as {profile.DisplayName}...");
+            stdout.WriteLine($"Exporting {what} as {profile.DisplayName}...");
             ExportResult result;
             try
             {
-                result = service.Export(store, project.Id, take.Id, profile, outputPath, exportOptions, ProgressBar(), cancellation.Token);
+                result = take is null
+                    ? service.ExportJoined(store, project.Id, takeIds, profile, outputPath, exportOptions, ProgressBar(), cancellation.Token)
+                    : service.Export(store, project.Id, take.Id, profile, outputPath, exportOptions, ProgressBar(), cancellation.Token);
             }
             catch (OperationCanceledException)
             {
@@ -953,6 +966,47 @@ public static class CliApp
         };
     }
 
+    private static readonly string[] TakeOptions = ["take", "takes", "all-takes"];
+
+    /// <summary>
+    /// Reads --all-takes and --takes. True when several takes become one video; then
+    /// <paramref name="takeIds"/> holds them in order, or null for all of them.
+    /// </summary>
+    private static bool JoinsTakes(ProjectStore store, Project project, Options options, out IReadOnlyList<string>? takeIds)
+    {
+        takeIds = null;
+        var given = TakeOptions.Where(options.Has).ToList();
+        if (given.Count > 1)
+        {
+            throw new InvalidOperationException($"Use only one of {string.Join(" and ", given.Select(name => $"--{name}"))}.");
+        }
+
+        if (options.Has("all-takes"))
+        {
+            return store.ListTakes(project.Id).Count > 0
+                ? true
+                : throw new InvalidOperationException($"Project '{project.Id}' has no takes.");
+        }
+
+        if (!options.Has("takes"))
+        {
+            return false;
+        }
+
+        takeIds = (options.Value("takes") ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (takeIds.Count == 0)
+        {
+            throw new InvalidOperationException("--takes needs take ids in the order you want, for example --takes take-1,take-2");
+        }
+
+        foreach (var id in takeIds)
+        {
+            ResolveTake(store, project, id);
+        }
+
+        return true;
+    }
+
     private static string FormatDuration(double seconds)
     {
         var time = TimeSpan.FromSeconds(seconds);
@@ -1006,12 +1060,14 @@ public static class CliApp
               accept <projectId> <id>... | --all      Accept proposals into the video
               reject <projectId> <id>... | --all      Reject proposals
               undo <projectId> <id>... | --all        Take a decision back
-              chapters <projectId> [--youtube]        Chapters in the time of the finished video
+              chapters <projectId> [--youtube]        Chapters in the time of the finished video [--all-takes]
               captions <projectId> [--vtt] [--out f]  Captions in the time of the finished video
               frame <projectId> --time <s> [--out f]  Save one frame as PNG
 
             Export:
               export <projectId> [--take <id>]        Render the accepted edits [--out <file>]
+                  --all-takes                         All takes in one video, as they were recorded
+                  --takes <id>,<id>                   These takes in one video, in this order
                   --profile youtube|shorts|linkedin|x|gif
                   --profiles youtube,shorts           Several at once, or --all-profiles
                   --captions srt|vtt|burn             Subtitle file, or rendered into the picture

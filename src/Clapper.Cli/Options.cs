@@ -15,7 +15,7 @@ public sealed class Options
     /// </summary>
     private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase)
     {
-        "activate", "all", "all-profiles", "auto-approve", "clean-voice", "mic", "no-activity",
+        "activate", "all", "all-profiles", "all-takes", "auto-approve", "clean-voice", "mic", "no-activity",
         "test-pattern", "track-clicks", "vtt", "yes", "youtube",
     };
 
