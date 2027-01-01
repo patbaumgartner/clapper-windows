@@ -23,6 +23,23 @@ public enum EditKind
 
     /// <summary>A title card or lower third with text.</summary>
     Title,
+
+    /// <summary>Put the camera somewhere else for a time range: another place and size, the whole frame, or away.</summary>
+    Camera,
+}
+
+/// <summary>How the person in front of the camera appears while a <see cref="EditKind.Camera"/> edit plays.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum CameraLook
+{
+    /// <summary>A round picture on top of the screen, where <see cref="EditProposal.Region"/> says.</summary>
+    Bubble,
+
+    /// <summary>The camera fills the whole frame.</summary>
+    Full,
+
+    /// <summary>Only the screen.</summary>
+    Hidden,
 }
 
 /// <summary>Whether an edit is waiting for review, approved, or refused.</summary>
@@ -85,8 +102,14 @@ public sealed record EditProposal
     /// <summary>Playback speed for <see cref="EditKind.SpeedUp"/>, e.g. 4 means 4x faster.</summary>
     public double? Speed { get; set; }
 
-    /// <summary>Frame region for <see cref="EditKind.Zoom"/> and <see cref="EditKind.Blur"/>.</summary>
+    /// <summary>
+    /// Frame region for <see cref="EditKind.Zoom"/> and <see cref="EditKind.Blur"/>, and the box around the
+    /// round camera for <see cref="EditKind.Camera"/>; there, none means the corner the export picks.
+    /// </summary>
     public EditRegion? Region { get; set; }
+
+    /// <summary>What a <see cref="EditKind.Camera"/> edit does; none counts as <see cref="CameraLook.Bubble"/>.</summary>
+    public CameraLook? Camera { get; set; }
 
     /// <summary>Text for chapters and titles.</summary>
     public string? Text { get; set; }

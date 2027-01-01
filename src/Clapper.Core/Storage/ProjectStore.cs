@@ -1,5 +1,6 @@
 using System.Text;
 using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Editing;
 using PatBaumgartner.Clapper.Core.Logging;
 
 namespace PatBaumgartner.Clapper.Core.Storage;
@@ -329,6 +330,28 @@ public sealed class ProjectStore
         {
             File.Delete(path);
             RewritePlan(projectId);
+        }
+    }
+
+    /// <summary>Saves a change that spans several edits and rewrites the plan once.</summary>
+    public void Apply(string projectId, EditChange change)
+    {
+        foreach (var id in change.Removed)
+        {
+            File.Delete(ProposalPath(projectId, id));
+        }
+
+        foreach (var edit in change.Saved)
+        {
+            SaveProposal(projectId, edit);
+        }
+
+        RewritePlan(projectId);
+        if (change.Saved.FirstOrDefault(e => e.Status == EditStatus.Accepted) is { } accepted
+            && LoadTake(projectId, accepted.TakeId) is { Status: < TakeStatus.Edited } take)
+        {
+            take.Status = TakeStatus.Edited;
+            SaveTake(projectId, take);
         }
     }
 

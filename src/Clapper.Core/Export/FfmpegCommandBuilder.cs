@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using PatBaumgartner.Clapper.Core.Domain;
 using PatBaumgartner.Clapper.Core.Editing;
 
@@ -34,8 +35,11 @@ public sealed record RenderRequest
 
     public BrandKit? BrandKit { get; init; }
 
-    /// <summary>Camera recording to show as a bubble, or null.</summary>
+    /// <summary>Camera recording to show on top of the screen, or null.</summary>
     public string? CameraPath { get; init; }
+
+    /// <summary>Accepted camera edits: where the camera is, and when it moves.</summary>
+    public IReadOnlyList<EditProposal> CameraEdits { get; init; } = [];
 
     /// <summary>SubRip file in output time to render into the picture, or null.</summary>
     public string? BurnCaptionsPath { get; init; }
@@ -312,11 +316,17 @@ public static class FfmpegCommandBuilder
     }
 
     /// <summary>
-    /// The camera as a round bubble in a corner, following the same cuts and speed-ups as the screen.
-    /// The masks are computed once and repeated, so the bubble costs next to nothing per frame.
+    /// The camera on top of the screen, following the same cuts and speed-ups: a round picture that
+    /// stands where <see cref="CameraTrack"/> says and glides when that changes, and the whole frame
+    /// where the user wants to be seen in full.
     /// </summary>
     private static string AddCamera(List<string> filters, RenderRequest request, int input, string video)
     {
+        var (width, height) = (request.Profile.Width, request.Profile.Height);
+        var track = CameraTrack.Compile(
+            request.CameraEdits, request.Segments, HomeOf(request.Options.Camera, width, height),
+            (request.SourceWidth, request.SourceHeight), (width, height));
+
         var inputs = new List<string>();
         for (var i = 0; i < request.Segments.Count; i++)
         {
@@ -325,30 +335,113 @@ public static class FfmpegCommandBuilder
             inputs.Add($"[c{Int(i)}]");
         }
 
-        var shortSide = Math.Min(request.Profile.Width, request.Profile.Height);
-        var size = Even(shortSide * 0.24);
-        var ring = Even(Math.Max(2, size * 0.02));
-        var outer = size + 2 * ring;
-        var margin = Even(shortSide * 0.04);
-        var (x, y) = request.Options.Camera switch
-        {
-            CameraPosition.TopLeft => (margin, margin),
-            CameraPosition.TopRight => (request.Profile.Width - outer - margin, margin),
-            CameraPosition.BottomLeft => (margin, request.Profile.Height - outer - margin),
-            _ => (request.Profile.Width - outer - margin, request.Profile.Height - outer - margin),
-        };
+        var hasFull = track.Full.Count > 0;
+        filters.Add($"{string.Concat(inputs)}concat=n={Int(inputs.Count)}:v=1:a=0{(hasFull ? ",split[person][fullperson]" : "[person]")}");
+        video = AddRoundCamera(filters, request, track, "[person]", video);
+        return hasFull ? AddFullCamera(filters, request, track, "[fullperson]", video) : video;
+    }
 
-        filters.Add($"{string.Concat(inputs)}concat=n={Int(inputs.Count)}:v=1:a=0,"
-            + $"crop='min(iw,ih)':'min(iw,ih)',scale={Int(size)}:{Int(size)}:flags=lanczos,setsar=1[face]");
-        filters.Add($"{CircleMask(size, request.Profile.Framerate)},loop=loop=-1:size=1[mask]");
-        filters.Add("[face][mask]alphamerge[bubble]");
-        filters.Add($"color=c={HexColor(request.BrandKit?.AccentColor) ?? "white"}:s={Int(outer)}x{Int(outer)}:r={Int(request.Profile.Framerate)}:d=0.1,trim=end_frame=1[ringcolor]");
-        filters.Add($"{CircleMask(outer, request.Profile.Framerate)}[ringmask]");
+    /// <summary>The corner the export options name, in pixels of the frame.</summary>
+    public static CameraCircle HomeOf(CameraPosition position, double width, double height) => CameraTrack.Corner(
+        right: position is not (CameraPosition.TopLeft or CameraPosition.BottomLeft),
+        bottom: position is not (CameraPosition.TopLeft or CameraPosition.TopRight),
+        width, height);
+
+    /// <summary>
+    /// Drawn once at its largest and scaled down where it is smaller. The masks are computed once and
+    /// repeated, so the picture costs next to nothing per frame while it stands still.
+    /// </summary>
+    private static string AddRoundCamera(List<string> filters, RenderRequest request, CameraTrack track, string person, string video)
+    {
+        var size = Even(track.Stops.Max(s => s.Circle.Size));
+        if (size < 2)
+        {
+            filters.Add($"{person}nullsink");
+            return video;
+        }
+
+        var framerate = request.Profile.Framerate;
+        var ring = Math.Max(2, Even(size * 0.02));
+        filters.Add($"{person}crop='min(iw,ih)':'min(iw,ih)',scale={Int(size)}:{Int(size)}:flags=lanczos,setsar=1[face]");
+        filters.Add($"color=c={HexColor(request.BrandKit?.AccentColor) ?? "white"}:s={Int(size)}x{Int(size)}:r={Int(framerate)}:d=0.1,trim=end_frame=1[ringcolor]");
+        filters.Add($"{RingMask(size, ring, framerate)}[ringmask]");
         filters.Add("[ringcolor][ringmask]alphamerge[ring]");
-        filters.Add($"{video}[ring]overlay={Int(x)}:{Int(y)}[ringed]");
-        filters.Add($"[ringed][bubble]overlay={Int(x + ring)}:{Int(y + ring)}:shortest=1[withcamera]");
+        filters.Add("[face][ring]overlay=0:0[ringed]");
+        filters.Add($"{CircleMask(size, framerate)},loop=loop=-1:size=1[mask]");
+
+        if (track.Stops.Count == 1)
+        {
+            var (centerX, centerY, _) = track.Stops[0].Circle;
+            filters.Add("[ringed][mask]alphamerge[bubble]");
+            filters.Add($"{video}[bubble]overlay={Int(Even(centerX - size / 2.0))}:{Int(Even(centerY - size / 2.0))}:shortest=1[withcamera]");
+            return "[withcamera]";
+        }
+
+        var diameter = Path(track, c => c.Size);
+        var changesSize = track.Stops.Any(s => Math.Abs(s.Circle.Size - track.Stops[0].Circle.Size) > 0.5);
+        filters.Add(changesSize
+            ? $"[ringed][mask]alphamerge,scale=w='max(2,2*round({diameter}/2))':h='max(2,2*round({diameter}/2))':eval=frame:flags=bicubic[bubble]"
+            : "[ringed][mask]alphamerge[bubble]");
+        filters.Add($"{video}[bubble]overlay=x='{Path(track, c => c.CenterX)}-w/2':y='{Path(track, c => c.CenterY)}-h/2':shortest=1"
+            + $"{(changesSize ? $":enable='gt({diameter},4)'" : string.Empty)}[withcamera]");
         return "[withcamera]";
     }
+
+    private static string AddFullCamera(List<string> filters, RenderRequest request, CameraTrack track, string person, string video)
+    {
+        var size = $"{Int(request.Profile.Width)}:{Int(request.Profile.Height)}";
+        var fades = new StringBuilder();
+        foreach (var (start, end, fadeIn, fadeOut) in track.Full)
+        {
+            // Each fade only sees its own moment; otherwise the first one to end would hide all that follows.
+            fades.Append(fadeIn > 0 ? Fade("in", start, fadeIn) : string.Empty);
+            fades.Append(fadeOut > 0 ? Fade("out", end - fadeOut, fadeOut) : string.Empty);
+        }
+
+        var visible = string.Join('+', track.Full.Select(f => $"between(t,{Fmt(f.Start)},{Fmt(f.End)})"));
+        filters.Add($"{person}scale={size}:force_original_aspect_ratio=increase:flags=bicubic,crop={size},setsar=1,format=yuva420p{fades}[fullcamera]");
+        filters.Add($"{video}[fullcamera]overlay=0:0:shortest=1:enable='{visible}'[withfullcamera]");
+        return "[withfullcamera]";
+
+        static string Fade(string direction, double start, double length) =>
+            $",fade=t={direction}:st={Fmt(start)}:d={Fmt(length)}:alpha=1:enable='between(t,{Fmt(start)},{Fmt(start + length)})'";
+    }
+
+    /// <summary>
+    /// One number of the camera's way as an ffmpeg expression of t, the same as
+    /// <see cref="CameraTrack.CircleAt"/>. The stops are searched by halves, which keeps the
+    /// expression shallow enough for ffmpeg even with hundreds of moves.
+    /// </summary>
+    private static string Path(CameraTrack track, Func<CameraCircle, double> value)
+    {
+        return Between(0, track.Stops.Count - 1);
+
+        string Between(int first, int last)
+        {
+            if (first == last)
+            {
+                return At(first);
+            }
+
+            var middle = (first + last + 1) / 2;
+            return $"if(lt(t,{Fmt(track.Stops[middle].Start)}),{Between(first, middle - 1)},{Between(middle, last)})";
+        }
+
+        string At(int index)
+        {
+            var stop = track.Stops[index];
+            var to = value(stop.Circle);
+            var from = index == 0 ? to : value(track.Stops[index - 1].Circle);
+            return stop.Ease <= 0 || Math.Abs(to - from) < 0.01
+                ? Fmt(to)
+                : $"({Fmt(from)}+({Fmt(to - from)})*(st(0,clip((t-{Fmt(stop.Start)})/{Fmt(stop.Ease)},0,1))*0+ld(0)*ld(0)*(3-2*ld(0))))";
+        }
+    }
+
+    /// <summary>One frame holding a white, soft-edged ring on black, along the edge of the circle.</summary>
+    private static string RingMask(int size, int ring, int framerate) =>
+        $"color=c=black:s={Int(size)}x{Int(size)}:r={Int(framerate)}:d=0.1,trim=end_frame=1,format=gray,"
+        + $"geq=lum='255*clip(hypot(X-W/2+0.5,Y-H/2+0.5)-W/2+{Int(ring)},0,1)'";
 
     /// <summary>One frame holding a white, soft-edged circle on black.</summary>
     private static string CircleMask(int size, int framerate) =>

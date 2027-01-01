@@ -276,6 +276,7 @@ public sealed class ExportService
                 Titles = source.Plan.Where(p => p.Kind == EditKind.Title).ToList(),
                 BrandKit = brandKit,
                 CameraPath = options.Camera == CameraPosition.Off ? null : FindCamera(store, projectId, source.Take),
+                CameraEdits = source.Plan.Where(p => p.Kind == EditKind.Camera).ToList(),
                 BurnCaptionsPath = burnPath,
                 Options = options,
                 IsPart = isPart,

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Editing;
 using PatBaumgartner.Clapper.Core.Export;
 using PatBaumgartner.Clapper.Core.Runtime;
 using PatBaumgartner.Clapper.Core.Storage;
@@ -65,6 +66,31 @@ public sealed class JoinedExportTests : IDisposable
         Assert.All(_store.ListTakes(_project.Id), t => Assert.Equal(TakeStatus.Exported, t.Status));
         Assert.Equal(first, _store.ListTakes(_project.Id)[0].Id);
         AssertOnlyFinishedFiles(1);
+    }
+
+    [SkippableFact]
+    public void Each_take_keeps_its_own_camera()
+    {
+        AddTake("Without", "640x360", 30, 1);
+        var second = _store.LoadTake(_project.Id, AddTake("With", "640x360", 30, 2))!;
+        Run(["-y", "-v", "error", "-f", "lavfi", "-i", "color=c=white:s=320x240:r=30:d=2", "-pix_fmt", "yuv420p",
+            Path.Combine(_store.TakeDirectory(_project.Id, second.Id), "camera.mp4")]);
+        second.CameraFile = "camera.mp4";
+        _store.SaveTake(_project.Id, second);
+        _store.Apply(_project.Id, CameraMoves.Place([], second.Id, 2, 1, CameraLook.Full, null));
+
+        var output = Join(ExportProfile.X).OutputPath!;
+
+        Assert.True(Brightness(output, 0.5) < 135);
+        Assert.InRange(Brightness(output, 1.5), 129, 160); // the circle in the corner
+        Assert.True(Brightness(output, 2.7) > 250);        // the whole frame
+    }
+
+    private double Brightness(string video, double time)
+    {
+        var raw = Path.Combine(_root, "frame.raw");
+        Run(["-y", "-v", "error", "-ss", time.ToString(CultureInfo.InvariantCulture), "-i", video, "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", raw]);
+        return File.ReadAllBytes(raw).Average(p => (double)p);
     }
 
     [SkippableFact]

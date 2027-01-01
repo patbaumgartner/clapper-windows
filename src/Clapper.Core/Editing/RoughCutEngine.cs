@@ -10,7 +10,7 @@ public sealed class RoughCutOptions
     /// <summary>Filler words removed from speech, lower case, punctuation is ignored when matching.</summary>
     public IReadOnlyList<string> Fillers { get; init; } =
     [
-        "um", "uh", "erm", "äh", "eh", "öh", "em", "öhm", "ähm", "mh", "mhm",
+        "um", "uh", "uhm", "erm", "äh", "eh", "öh", "em", "ehm", "öhm", "ähm", "hm", "hmm", "mh", "mhm",
     ];
 
     public bool RemoveFillers { get; init; } = true;

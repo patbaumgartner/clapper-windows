@@ -90,6 +90,78 @@ public sealed class ExportRenderTests : IDisposable
     }
 
     [SkippableFact]
+    public void The_camera_moves_grows_and_hides_exactly_as_planned()
+    {
+        UseCamera("color=c=white:s=640x480:r=30:d=8", 8);
+        Place(1, 3, CameraLook.Bubble, CameraMoves.Region(0.3, 0.4, 0.6, 1280, 720));
+        Place(3, 5, CameraLook.Hidden);
+        Accept(EditKind.Cut, 6, 7);
+
+        var output = Export(ExportProfile.X);
+
+        var plan = _store.LoadPlan(_project.Id);
+        var track = CameraTrack.Compile(plan, TimelineCompiler.Compile(_take.Id, _take.DurationSeconds, plan),
+            CameraTrack.Corner(right: true, bottom: true, 1280, 720), (1280, 720), (1280, 720));
+        foreach (var frame in new[] { 15, 36, 42, 75, 96, 120, 156, 180 })
+        {
+            var expected = track.CircleAt(frame / 30.0);
+            var (x, y, size) = Frame(output, (frame - 0.5) / 30).Disc();
+            Assert.Equal(expected.Size, size, 6.0);
+            if (size > 0)
+            {
+                Assert.Equal(expected.CenterX, x, 5.0);
+                Assert.Equal(expected.CenterY, y, 5.0);
+            }
+        }
+    }
+
+    [SkippableFact]
+    public void The_camera_takes_the_whole_frame_as_often_as_asked()
+    {
+        UseCamera("color=c=white:s=640x480:r=30:d=9", 9);
+        Place(0, 2, CameraLook.Full);
+        Place(4, 6, CameraLook.Full);
+        Place(7, 9, CameraLook.Full);
+
+        var output = Export(ExportProfile.X);
+
+        Assert.All(new[] { 0.1, 1, 5, 8, 8.9 }, t => Assert.True(Frame(output, t).Average() > 250, $"not full at {t}"));
+        Assert.All(new[] { 2.5, 3, 6.5 }, t => Assert.True(Frame(output, t).Average() < 20, $"still full at {t}"));
+        Assert.InRange(Frame(output, 4.15).Average(), 60, 200); // fading in
+    }
+
+    [SkippableFact]
+    public void A_camera_in_an_upright_video_stays_near_its_edge()
+    {
+        UseCamera("color=c=white:s=640x480:r=30:d=2", 2);
+        Place(0, 2, CameraLook.Bubble, CameraMoves.Region(0, 0, 0.25, 1280, 720));
+
+        var (x, y, size) = Frame(Export(ExportProfile.Shorts), 1).Disc();
+
+        Assert.Equal((135, 135, 270), (x, y, size), new Near(4));
+    }
+
+    private sealed class Near(double tolerance) : IEqualityComparer<(double X, double Y, double Size)>
+    {
+        public bool Equals((double X, double Y, double Size) a, (double X, double Y, double Size) b) =>
+            Math.Abs(a.X - b.X) <= tolerance && Math.Abs(a.Y - b.Y) <= tolerance && Math.Abs(a.Size - b.Size) <= tolerance;
+
+        public int GetHashCode((double X, double Y, double Size) value) => 0;
+    }
+
+    /// <summary>A black screen and a camera that sees only white, which makes the camera easy to find.</summary>
+    private void UseCamera(string camera, double seconds)
+    {
+        UseSource(string.Create(CultureInfo.InvariantCulture, $"color=c=black:s=1280x720:r=30:d={seconds}"));
+        Make(camera, "camera.mp4");
+        _take.CameraFile = "camera.mp4";
+        _store.SaveTake(_project.Id, _take);
+    }
+
+    private void Place(double start, double end, CameraLook look, EditRegion? region = null) =>
+        _store.Apply(_project.Id, CameraMoves.Place([], _take.Id, _take.DurationSeconds, start, look, region, end));
+
+    [SkippableFact]
     public void Burned_captions_and_cleaned_voice_render()
     {
         UseSource("color=c=black:s=1280x720:r=30:d=3", withAudio: true);
@@ -267,6 +339,15 @@ public sealed class ExportRenderTests : IDisposable
         public double Average() => Pixels.Average(p => (double)p);
 
         public double Average(int x, int y, int width, int height) => Region(x, y, width, height).Average(p => (double)p);
+
+        /// <summary>Middle and diameter of the one bright disc in the picture.</summary>
+        public (double X, double Y, double Size) Disc()
+        {
+            var bright = Enumerable.Range(0, Pixels.Length).Where(i => Pixels[i] > 128).ToList();
+            return bright.Count == 0
+                ? default
+                : (bright.Average(i => (i % Width) + 0.5), bright.Average(i => (i / Width) + 0.5), 2 * Math.Sqrt(bright.Count / Math.PI));
+        }
 
         public int Brightest(int x, int y, int width, int height) => Region(x, y, width, height).Max();
 
