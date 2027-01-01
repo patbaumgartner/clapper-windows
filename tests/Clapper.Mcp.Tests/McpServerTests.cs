@@ -178,6 +178,54 @@ public class McpServerTests : IDisposable
     }
 
     [Fact]
+    public void Export_checks_the_list_of_takes_to_join()
+    {
+        var (project, take) = SeedProjectWithTake();
+
+        Assert.Contains("'nope' not found", Export(new JsonArray(take.Id, "nope")));
+        Assert.Contains("'../x' not found", Export(new JsonArray("../x")));
+        Assert.Contains("at least one take", Export(new JsonArray()));
+        Assert.Contains("listed twice", Export(new JsonArray(take.Id, take.Id)));
+        Assert.Contains("list of texts", Export(new JsonArray(1)));
+        Assert.Contains("not both", Export(new JsonArray(take.Id), take.Id));
+
+        string Export(JsonArray takeIds, string? takeId = null)
+        {
+            var arguments = new JsonObject { ["projectId"] = project.Id, ["takeIds"] = takeIds, ["takeId"] = takeId };
+            var result = Call("tools/call", new JsonObject { ["name"] = "export_video", ["arguments"] = arguments })["result"]!;
+            Assert.True(result["isError"]!.GetValue<bool>());
+            return result["content"]![0]!["text"]!.GetValue<string>();
+        }
+    }
+
+    [SkippableFact]
+    public void Export_joins_takes_in_the_order_of_the_list()
+    {
+        Skip.If(ToolLocator.Find("ffmpeg") is null, "ffmpeg is not installed");
+        var project = _store.CreateProject("Join");
+        var exporter = new FfmpegExporter(new ProcessRunner());
+        var ids = new JsonArray();
+        foreach (var seconds in new[] { 2, 1 })
+        {
+            var take = _store.CreateTake(project.Id, $"{seconds} s");
+            var path = Path.Combine(_store.TakeDirectory(project.Id, take.Id), "video.mp4");
+            Assert.True(new ProcessRunner().Run(ToolLocator.Ffmpeg, ["-v", "error", "-f", "lavfi", "-i", $"color=s=320x180:r=30:d={seconds}", "-pix_fmt", "yuv420p", path]).Success);
+            take.ApplyVideo("video.mp4", exporter.Probe(path));
+            _store.SaveTake(project.Id, take);
+            ids.Insert(0, take.Id);
+        }
+
+        var output = Path.Combine(_root, "joined.mp4");
+        var arguments = new JsonObject { ["projectId"] = project.Id, ["takeIds"] = ids, ["profile"] = "x", ["outputPath"] = output };
+        var result = Call("tools/call", new JsonObject { ["name"] = "export_video", ["arguments"] = arguments })["result"]!;
+
+        Assert.False(result["isError"]!.GetValue<bool>(), result.ToJsonString());
+        Assert.Contains("(3.0s)", result["content"]![0]!["text"]!.GetValue<string>());
+        var chapters = new ProcessRunner().Run(ToolLocator.Ffprobe, ["-v", "error", "-show_entries", "chapter_tags=title", "-of", "csv=p=0", output]).StdOut;
+        Assert.Equal(["1 s", "2 s"], chapters.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+    }
+
+    [Fact]
     public void List_projects_on_an_empty_store_is_friendly()
     {
         var response = Call("tools/call", new JsonObject

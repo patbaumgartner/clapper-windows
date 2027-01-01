@@ -68,6 +68,19 @@ public static class ToolArgs
         _ => throw new ToolParameterException($"Argument '{name}' must be text."),
     };
 
+    /// <summary>A list of texts, or null when it was not given. A single comma-separated text works too.</summary>
+    public static IReadOnlyList<string>? GetStringListOrNull(JsonNode? args, string name)
+    {
+        if (args?[name] is not JsonArray items)
+        {
+            return GetStringOrNull(args, name)?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        }
+
+        return items.Select(item => item is JsonValue value && value.GetValueKind() == JsonValueKind.String
+            ? value.GetValue<string>()
+            : throw new ToolParameterException($"Argument '{name}' must be a list of texts.")).ToList();
+    }
+
     /// <summary>A yes/no argument; accepts true and "true".</summary>
     public static bool GetFlag(JsonNode? args, string name) =>
         string.Equals(GetStringOrNull(args, name), "true", StringComparison.OrdinalIgnoreCase);
@@ -107,6 +120,13 @@ public static class ToolArgs
     public static JsonObject StringProperty(string description) => new()
     {
         ["type"] = "string",
+        ["description"] = description,
+    };
+
+    public static JsonObject StringListProperty(string description) => new()
+    {
+        ["type"] = "array",
+        ["items"] = new JsonObject { ["type"] = "string" },
         ["description"] = description,
     };
 
