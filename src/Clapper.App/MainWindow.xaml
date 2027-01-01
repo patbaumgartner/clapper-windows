@@ -255,7 +255,7 @@
                                     <Grid>
                                         <controls:SpokenText Runs="{Binding Runs}" TextWrapping="Wrap" LineHeight="20"
                                                              Visibility="{Binding IsCorrecting, Converter={StaticResource Hide}}"/>
-                                        <TextBox Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" Padding="6,4" Margin="-7,-5,0,-5"
+                                        <TextBox Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" Padding="6,4" Margin="-7,0,0,0"
                                                  AutomationProperties.Name="What was really said" Visibility="{Binding IsCorrecting, Converter={StaticResource Show}}"
                                                  IsVisibleChanged="Correction_Shown" PreviewKeyDown="Correction_KeyDown" LostKeyboardFocus="Correction_Left"/>
                                     </Grid>
