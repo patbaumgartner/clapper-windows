@@ -211,11 +211,12 @@ _clapper_format_time() {
 
 _clapper_append() {   # file line
     # The shell writes long text in several pieces, which another shell could interrupt.
-    # dd collects it into a single write.
+    # dd collects it into a single write. Without notrunc, the dd of Ubuntu 26.04 (uutils) cuts the
+    # file off behind its own line and deletes what other shells have added since.
     if ((${#2} < 1000)); then
         printf '%s\n' "$2" >>"$1"
     else
-        printf '%s\n' "$2" | command dd obs=1048576 2>/dev/null >>"$1"
+        printf '%s\n' "$2" | command dd obs=1048576 conv=notrunc 2>/dev/null >>"$1"
     fi
 }
 
