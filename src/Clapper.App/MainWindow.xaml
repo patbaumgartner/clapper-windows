@@ -297,46 +297,55 @@
         <!-- ================================ record sheet ================================ -->
         <Grid Grid.ColumnSpan="2" Background="{DynamicResource Dim}" Visibility="{Binding Recording.IsOpen, Converter={StaticResource Show}}"
               KeyboardNavigation.TabNavigation="Cycle">
-            <Border Style="{StaticResource Sheet}">
-                <StackPanel>
-                    <TextBlock Text="Record" Style="{StaticResource LargeTitle}" Margin="0,0,0,16"/>
-                    <TextBox x:Name="TakeTitleBox" Tag="Name this take (optional)" Text="{Binding Recording.Title, UpdateSourceTrigger=PropertyChanged}" Padding="10,8"
-                             AutomationProperties.Name="Name of the take"/>
-                    <Grid Margin="0,16,0,0">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-                        <TextBlock Text="Screen" VerticalAlignment="Center"/>
-                        <ComboBox Grid.Column="1" ItemsSource="{Binding Recording.DisplayChoices}" SelectedItem="{Binding Recording.Display}" AutomationProperties.Name="Screen"/>
-                        <TextBlock Grid.Row="1" Text="Microphone" VerticalAlignment="Center"/>
-                        <ComboBox Grid.Row="1" Grid.Column="1" Margin="0,8" ItemsSource="{Binding Recording.Microphones}" SelectedItem="{Binding Recording.Microphone}" AutomationProperties.Name="Microphone"/>
-                        <TextBlock Grid.Row="2" Text="Camera" VerticalAlignment="Center"/>
-                        <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Recording.Cameras}" SelectedItem="{Binding Recording.Camera}" AutomationProperties.Name="Camera"/>
-                    </Grid>
-                    <Border Style="{StaticResource Group}" Margin="0,18,0,0">
-                        <StackPanel>
-                            <CheckBox IsChecked="{Binding Recording.LogActivity}">
-                                <StackPanel>
-                                    <TextBlock Text="Remember what I do"/>
-                                    <TextBlock Style="{StaticResource Note}" FontSize="11" Text="Which window is in front and how much you type. Never what you type."/>
-                                </StackPanel>
-                            </CheckBox>
-                            <Rectangle Height="1" Fill="{DynamicResource Line}" Margin="0,10"/>
-                            <CheckBox IsChecked="{Binding Recording.FollowClicks}">
-                                <StackPanel>
-                                    <TextBlock Text="Suggest zooms where I click"/>
-                                    <TextBlock Style="{StaticResource Note}" FontSize="11" Text="Saves the position of your clicks with the take."/>
-                                </StackPanel>
-                            </CheckBox>
-                        </StackPanel>
-                    </Border>
-                    <TextBlock Style="{StaticResource Note}" Margin="2,14,0,0"
-                               Text="A small control stays on top while you record. It does not show up in the video. Stop with Ctrl+Shift+F9."/>
-                    <UniformGrid Rows="1" Margin="0,20,0,0">
-                        <Button Content="Cancel" Click="CloseSheets_Click" Margin="0,0,5,0" Padding="14,9"/>
-                        <Button Content="Start recording" Style="{StaticResource RecordButton}" Command="{Binding Recording.StartCommand}" Margin="5,0,0,0" Padding="14,9"/>
-                    </UniformGrid>
-                </StackPanel>
-            </Border>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                <Border Style="{StaticResource Sheet}" Margin="0,12">
+                    <StackPanel>
+                        <TextBlock Text="Record" Style="{StaticResource LargeTitle}" Margin="0,0,0,16"/>
+                        <TextBox x:Name="TakeTitleBox" Tag="Name this take (optional)" Text="{Binding Recording.Title, UpdateSourceTrigger=PropertyChanged}" Padding="10,8"
+                                 AutomationProperties.Name="Name of the take"/>
+                        <Grid Margin="0,16,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                            <TextBlock Text="Screen" VerticalAlignment="Center"/>
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding Recording.DisplayChoices}" SelectedItem="{Binding Recording.Display}" AutomationProperties.Name="Screen"/>
+                            <TextBlock Grid.Row="1" Text="Microphone" VerticalAlignment="Center"/>
+                            <ComboBox Grid.Row="1" Grid.Column="1" Margin="0,8" ItemsSource="{Binding Recording.Microphones}" SelectedItem="{Binding Recording.Microphone}" AutomationProperties.Name="Microphone"/>
+                            <TextBlock Grid.Row="2" Text="Camera" VerticalAlignment="Center"/>
+                            <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Recording.Cameras}" SelectedItem="{Binding Recording.Camera}" AutomationProperties.Name="Camera"/>
+                        </Grid>
+                        <Border Style="{StaticResource Group}" Margin="0,18,0,0">
+                            <StackPanel>
+                                <CheckBox IsChecked="{Binding Recording.SystemSound}">
+                                    <StackPanel>
+                                        <TextBlock Text="Record the sound of this PC"/>
+                                        <TextBlock Style="{StaticResource Note}" FontSize="11" Text="Everything it plays: videos, calls, notifications."/>
+                                    </StackPanel>
+                                </CheckBox>
+                                <Rectangle Height="1" Fill="{DynamicResource Line}" Margin="0,10"/>
+                                <CheckBox IsChecked="{Binding Recording.LogActivity}">
+                                    <StackPanel>
+                                        <TextBlock Text="Remember what I do"/>
+                                        <TextBlock Style="{StaticResource Note}" FontSize="11" Text="Which window is in front and how much you type. Never what you type."/>
+                                    </StackPanel>
+                                </CheckBox>
+                                <Rectangle Height="1" Fill="{DynamicResource Line}" Margin="0,10"/>
+                                <CheckBox IsChecked="{Binding Recording.FollowClicks}">
+                                    <StackPanel>
+                                        <TextBlock Text="Suggest zooms where I click"/>
+                                        <TextBlock Style="{StaticResource Note}" FontSize="11" Text="Saves the position of your clicks with the take."/>
+                                    </StackPanel>
+                                </CheckBox>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Style="{StaticResource Note}" Margin="2,14,0,0"
+                                   Text="A small control stays on top while you record. It does not show up in the video. Stop with Ctrl+Shift+F9."/>
+                        <UniformGrid Rows="1" Margin="0,20,0,0">
+                            <Button Content="Cancel" Click="CloseSheets_Click" Margin="0,0,5,0" Padding="14,9"/>
+                            <Button Content="Start recording" Style="{StaticResource RecordButton}" Command="{Binding Recording.StartCommand}" Margin="5,0,0,0" Padding="14,9"/>
+                        </UniformGrid>
+                    </StackPanel>
+                </Border>
+            </ScrollViewer>
         </Grid>
 
         <!-- ================================ export sheet ================================ -->

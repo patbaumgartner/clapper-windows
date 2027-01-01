@@ -311,6 +311,20 @@ public sealed class MainViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task The_sound_of_the_PC_is_off_until_switched_on_and_then_remembered()
+    {
+        CreateProject("Sound");
+        Assert.False(_main.Recording.SystemSound);
+
+        _main.Recording.SystemSound = true;
+        await RecordAsync(1);
+        await _main.Recording.StopAsync();
+
+        using var next = new MainViewModel(_shell, _store, Path.Combine(_root, "settings.json"));
+        Assert.True(next.Recording.SystemSound);
+    }
+
+    [Fact]
     public void Damaged_settings_do_not_stop_the_app()
     {
         var path = Path.Combine(_root, "broken.json");
