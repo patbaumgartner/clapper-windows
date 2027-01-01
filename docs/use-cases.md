@@ -8,6 +8,8 @@ What Clapper does, and which test shows it. ✅ works and is tested, 🚧 is pla
 |---|---|---|
 | ✅ | Record one monitor, all of them, or a window, with microphone and camera | `RecordingCommandBuilderTests`, `CliEndToEndTests.Record_captures_a_real_take…` |
 | ✅ | Full frame rate on 4K screens through the graphics card, with a fallback | `RecordingCommandBuilderTests.The_graphics_card_records…`; measured on a 3840 × 2400 laptop |
+| ✅ | Record slides in PowerPoint and in the browser, as a screen or a window | `RecordingCommandBuilderTests.A_window_is…`; by hand with PowerPoint and with Marp in Edge |
+| ✅ | If the graphics card delivers no picture, another way takes over right away | `FirstPictureTests` |
 | ✅ | A crash costs at most the chunk being written; the take comes back | `CliEndToEndTests.Record_crash_safety…` kills ffmpeg and runs `recover` |
 | ✅ | Mark chapters and slips while recording | `MainViewModelTests.Marks_made_while_recording…` |
 | ✅ | A recording lands in its project even if you click elsewhere meanwhile | `MainViewModelTests.A_recording_goes_to_the_project…` |

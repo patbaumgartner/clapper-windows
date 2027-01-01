@@ -25,9 +25,13 @@ Measured there with ffmpeg 9.1, 5 to 8 seconds each, asking for 30 frames per se
 2. **Try it before relying on it.** Drivers, ffmpeg builds and laptops with two graphics cards differ, so `CaptureProbe` sends five frames through the real
    command. If that fails it tries `ddagrab` with libx264, then falls back to `gdigrab`. The result is remembered while Clapper runs.
 3. **Not `gfxcapture`** (Windows.Graphics.Capture). It delivers no frames while the picture stands still: talking over a slide would give a video that ends early.
-4. **Windows are still captured with `gdigrab`.** `ddagrab` reads whole monitors only.
-5. **One monitor by default.** "The desktop" means all monitors side by side in one very wide video.
-6. **Label the colors by hand.** The encoder converts to BT.601 but claims full-range RGB, and the video looks washed out. The right labels were found
+4. **A window is recorded as a part of its monitor.** `gdigrab` can read a single window, but browsers, Office and most other programs paint with the graphics card, and
+   the result was a black video, or what was behind the window. So Clapper finds the window, brings it to the front and records its place on the screen (`WindowFinder`). If
+   the window is moved or covered, the recording shows that.
+5. **No recording without a picture.** Once, ffmpeg ran to the end in front of a slideshow and recorded nothing. The start now waits for the first picture, and tries the next
+   slower way if none arrives.
+6. **One monitor by default.** "The desktop" means all monitors side by side in one very wide video.
+7. **Label the colors by hand.** The encoder converts to BT.601 but claims full-range RGB, and the video looks washed out. The right labels were found
    with a color card on the screen. Exports convert to BT.709.
 
 ## Consequences

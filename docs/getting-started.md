@@ -65,6 +65,19 @@ title or chapter; for a zoom or a hidden area, drag the frame on the video.
 
 If the app or the PC goes down while recording, the next start brings the take back. At most the last 15 minutes are lost.
 
+### Slides
+
+PowerPoint, Marp in the browser, and anything else that fills a screen: start the recording, then start the slideshow as always. Everything is recorded at full frame rate, and the
+small control stays out of the video. Press **Chapter** (Ctrl+Shift+F7) when a new topic begins.
+
+With two monitors, record the one with the slides; presenter view and notes stay private on the other. On the command line you can also name the
+window. It comes to the front and its place on the screen is recorded, so leave it there:
+
+```powershell
+clapper record <project> --mic --window "PowerPoint Slide Show"
+clapper record <project> --mic --window "My Marp deck"     # part of the browser title is enough
+```
+
 ## 3. Let Clapper know more
 
 The more Clapper knows, the better its suggestions. All of this is optional.
@@ -115,7 +128,7 @@ Already have a video from OBS or the Game Bar? `clapper add <project> --video pa
 - **Removing Clapper:** uninstall it in the Windows settings. That also removes what it downloaded, but never your recordings.
 - **Where things are:** `Videos\Clapper` (`~/Clapper` without a videos folder), as plain files. Set `CLAPPER_ROOT` to use another folder.
 - **Large screens:** Clapper records with the graphics card when it can. `clapper doctor` says so. The fallback works everywhere but drops
-  frames in 4K; so does recording a single window.
+  frames in 4K.
 - **The sound of your PC:** switch on "Record the sound of this PC", or add `--system-sound`. It is mixed with your voice into one track. Use headphones,
   or the microphone hears the speakers too. Captions will include what others say. Saving takes about two minutes per recorded hour.
 - **Linux** records X11 sessions. Under Wayland, record with your desktop's own tool and import the file.

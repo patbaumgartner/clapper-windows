@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows
   Also with `clapper record`. Or import videos you have with `clapper add`.
 - **An installer for Windows** that needs no administrator rights and also fetches ffmpeg and speech to text.
 - **The app says what is missing** when it starts, and installs it with one click. `clapper setup` does the same on the command line, on Linux too.
+- **Slides** in PowerPoint and in the browser (Marp), tested with both.
 - **Edits you can move.** Drag the edges of an edit or the dot of a chapter, take anything back with Ctrl+Z, review with Enter and Delete.
 - **A small recording control** that stays on top and is left out of the video: chapters, slips, stop, each with a shortcut.
 - **Full frame rate on large screens.** The graphics card records and encodes; a 3840 × 2400 screen went from about 6 to 30 frames per second.
@@ -52,6 +53,8 @@ All notable changes to this project are documented here. The format follows
 - **The PowerShell hook never logged anything usable:** its lines were not valid JSON, and it logged the end of a command as its start and every failed cmdlet as a success.
 - **Exports of some mono recordings never finished** with ffmpeg 9, and recording with a mono microphone could hang the same way. Mono sound is now
   exported at 128 kbit/s and recorded at 160 instead of 192.
+- **`--window` recorded a black picture** for browsers, PowerPoint and most other programs. It now works for all of them, at full frame rate, and part of the title is enough.
+- A recording that receives no picture is noticed at the start and switches to another way of capturing, instead of ending empty.
 - The rough cut of a second take overwrote the suggestions of the first, accepted ones included.
 - A take was lost when you selected another project before pressing Stop. The timer in the app stood still, and takes over a minute showed the wrong length.
 - `--language` was not passed on to whisper, pauses inside a sentence were not found, and pause cuts could clip the last word.
