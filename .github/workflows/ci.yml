@@ -63,16 +63,8 @@ jobs:
         run: sha256sum -- * > SHA256SUMS.txt
 
       # There is only ever one snapshot. By now the new files are built and tested, so the old one can go.
-      - name: Delete the previous snapshot
-        run: |
-          if gh release view snapshot > /dev/null 2>&1; then
-            gh release delete snapshot --yes
-          fi
-          if gh api "repos/$GH_REPO/git/ref/tags/snapshot" > /dev/null 2>&1; then
-            gh api --method DELETE "repos/$GH_REPO/git/refs/tags/snapshot"
-          fi
-
-      - name: Publish the new snapshot
+      # GitHub sometimes answers with a server error in the middle of this, which must not leave us without one.
+      - name: Replace the snapshot
         run: |
           cat > notes.md <<END
           The current state of the main branch, rebuilt with every change ($GITHUB_SHA).
@@ -80,5 +72,21 @@ jobs:
           It passed all tests but is not a release.
           For daily use, get the [latest release](https://github.com/$GH_REPO/releases/latest).
           END
-          gh release create snapshot dist/* --prerelease --latest=false \
-            --target "$GITHUB_SHA" --title "Snapshot $VERSION" --notes-file notes.md
+
+          replace() {
+            if gh release view snapshot > /dev/null 2>&1; then
+              gh release delete snapshot --yes || return 1
+            fi
+            if gh api "repos/$GH_REPO/git/ref/tags/snapshot" > /dev/null 2>&1; then
+              gh api --method DELETE "repos/$GH_REPO/git/refs/tags/snapshot" || return 1
+            fi
+            gh release create snapshot dist/* --prerelease --latest=false \
+              --target "$GITHUB_SHA" --title "Snapshot $VERSION" --notes-file notes.md
+          }
+
+          for wait in 15 45 90 0; do
+            if replace; then exit 0; fi
+            echo "::warning::Publishing the snapshot failed."
+            sleep "$wait"
+          done
+          exit 1
