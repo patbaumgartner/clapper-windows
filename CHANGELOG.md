@@ -8,8 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- **A handout to read.** One page with every slide and what you said to it, without what you cut. Areas you hid stay hidden. It is a single file with the
-  pictures inside, to upload, send or print. Tick **Handout to read** when you export. Also `clapper handout`, and `write_handout` for agents (30 tools now).
+- **A handout for your students.** A PDF with every slide and what you said to it, without what you cut. Areas you hid stay hidden. A4 with
+  three slides a page, your words beside them, and lines for notes. Tick **Handout (PDF)** when
+  you export. Also `clapper handout`, and `write_handout` for agents (30 tools now).
 - **Clapper learns your words.** Names and terms you correct in the text are remembered for the project, and the next take is heard right. Or enter them
   before, above **Turn speech into text**. Also `clapper words`, and `words` in the `transcribe` tool for agents.
 - Listening to a take and looking for slides show how far they are.

@@ -1113,7 +1113,7 @@ public static partial class CliApp
                   --camera bottomRight|bottomLeft|topRight|topLeft|off
                   --background solid|blur             What fills the frame around the video
                   --clean-voice                       Less noise, even loudness
-              handout <projectId> [--take <id>]       One page to read: every slide with what was said [--all-takes] [--out f]
+              handout <projectId> [--take <id>]       PDF: every slide with what was said [--all-takes] [--out f.pdf|f.html]
               brandkit <projectId> set                Colors, font and logo [--name] [--primary "#1E5AA8"] [--accent]
                                                       [--font] [--logo <png>] [--activate]; "list" shows them
 

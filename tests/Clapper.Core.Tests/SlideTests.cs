@@ -73,7 +73,7 @@ public sealed class SlideTests
 
     [Fact]
     public void Slides_are_called_by_their_title_and_go_on_under_the_same_one() =>
-        Assert.Equal([(0, "Scrum"), (40, "Slide 3"), (60, "Kanban")],
+        Assert.Equal([(0, 40, "Scrum"), (40, 60, "Slide 3"), (60, 80, "Kanban")],
             SlideChapters.Name([(0, 20), (20, 40), (40, 60), (60, 80)], ["Scrum", "SCRUM", null, "Kanban"]));
 
     [Fact]

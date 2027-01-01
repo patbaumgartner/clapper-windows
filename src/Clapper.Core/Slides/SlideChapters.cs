@@ -51,7 +51,7 @@ public sealed class SlideChapters(IProcessRunner runner, string? ffmpegPath = nu
                     TakeId = take.Id,
                     Kind = EditKind.Chapter,
                     Start = c.At,
-                    End = c.At,
+                    End = c.Until, // the handout takes its picture before this
                     Text = c.Title,
                     Reason = $"a new slide: {c.Title}",
                     ProposedBy = "slides",
@@ -134,15 +134,19 @@ public sealed class SlideChapters(IProcessRunner runner, string? ffmpegPath = nu
     }
 
     /// <summary>A slide that goes on under the same title is the same chapter. Without a title it gets its number.</summary>
-    internal static IReadOnlyList<(double At, string Title)> Name(IReadOnlyList<(double At, double Until)> slides, IReadOnlyList<string?> titles)
+    internal static IReadOnlyList<(double At, double Until, string Title)> Name(IReadOnlyList<(double At, double Until)> slides, IReadOnlyList<string?> titles)
     {
-        var chapters = new List<(double At, string Title)>();
+        var chapters = new List<(double At, double Until, string Title)>();
         for (var i = 0; i < slides.Count; i++)
         {
             var title = titles[i] ?? string.Create(CultureInfo.InvariantCulture, $"Slide {i + 1}");
             if (chapters.Count == 0 || !string.Equals(chapters[^1].Title, title, StringComparison.OrdinalIgnoreCase))
             {
-                chapters.Add((Math.Round(slides[i].At, 2), title));
+                chapters.Add((Math.Round(slides[i].At, 2), Math.Round(slides[i].Until, 2), title));
+            }
+            else
+            {
+                chapters[^1] = chapters[^1] with { Until = Math.Round(slides[i].Until, 2) };
             }
         }
 

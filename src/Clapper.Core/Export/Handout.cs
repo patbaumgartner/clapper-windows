@@ -13,8 +13,8 @@ namespace PatBaumgartner.Clapper.Core.Export;
 public sealed record HandoutSection(string? Title, double At, double PictureAt, IReadOnlyList<string> Paragraphs);
 
 /// <summary>
-/// A lecture to read: every slide with the words that belong to it, as one web page with the pictures
-/// inside, so it can be uploaded, sent or printed as it is.
+/// A lecture to read: every slide with the words that belong to it, as one page with the pictures
+/// inside. It is printed to a PDF, or uploaded and sent as it is.
 /// </summary>
 public static class Handout
 {
@@ -30,24 +30,26 @@ public static class Handout
     private static readonly HashSet<string> RightToLeft = new(StringComparer.OrdinalIgnoreCase) { "ar", "fa", "he", "ps", "sd", "ur", "yi" };
 
     /// <summary>Divides a take at its chapters. What was cut is in neither the text nor the pictures. Pure function.</summary>
+    /// <param name="chapters">With the time until their slide was shown. After it others may have been passed; no later than the start means unknown.</param>
     public static IReadOnlyList<HandoutSection> Sections(
-        Transcript? transcript, IReadOnlyList<RenderSegment> segments, IReadOnlyList<(double At, string Title)> chapters)
+        Transcript? transcript, IReadOnlyList<RenderSegment> segments, IReadOnlyList<(double At, double ShownUntil, string Title)> chapters)
     {
-        var starts = chapters.OrderBy(c => c.At).Select(c => (c.At, Title: (string?)c.Title)).ToList();
+        var starts = chapters.OrderBy(c => c.At).Select(c => (c.At, c.ShownUntil, Title: (string?)c.Title)).ToList();
         if (starts.Count == 0 || starts[0].At > 0)
         {
-            starts.Insert(0, (0, null));
+            starts.Insert(0, (0, 0, null));
         }
 
         var spoken = transcript is null ? [] : Kept(transcript, segments).ToList();
         var sections = new List<HandoutSection>();
         for (var i = 0; i < starts.Count; i++)
         {
-            var (from, title) = starts[i];
+            var (from, shownUntil, title) = starts[i];
             var until = i + 1 < starts.Count ? starts[i + 1].At : double.MaxValue;
-            if (PictureMoment(segments, from, until) is { } moment)
+            var moment = shownUntil > from ? PictureMoment(segments, from, Math.Min(shownUntil, until)) : null;
+            if ((moment ?? PictureMoment(segments, from, until)) is { } pictureAt)
             {
-                sections.Add(new HandoutSection(title, TimelineCompiler.MapToOutputTime(segments, from), moment,
+                sections.Add(new HandoutSection(title, TimelineCompiler.MapToOutputTime(segments, from), pictureAt,
                     Paragraphs(spoken.Where(s => s.Middle >= from && s.Middle < until))));
             }
         }
@@ -136,6 +138,7 @@ public static class Handout
                     .Append(Convert.ToBase64String(picture)).Append("\">\n");
             }
 
+            page.Append("<div class=\"said\">\n");
             if (section.Title is not null)
             {
                 page.Append("<h2>").Append(Escape(section.Title)).Append(" <time>").Append(Clock(section.At)).Append("</time></h2>\n");
@@ -146,12 +149,19 @@ public static class Handout
                 page.Append("<p>").Append(Escape(paragraph)).Append("</p>\n");
             }
 
-            page.Append("</section>\n");
+            page.Append("<div class=\"lines\" aria-hidden=\"true\">").Append(Lines).Append("</div>\n</div>\n</section>\n");
         }
 
         return page.Append("</main>\n</body>\n</html>\n").ToString();
     }
 
+    /// <summary>To write on, on paper: as many as fit below the text show.</summary>
+    private static readonly string Lines = string.Concat(Enumerable.Repeat("<i></i>", 14));
+
+    /// <summary>
+    /// On the screen it reads like an article. On paper it is the usual handout: three slides a page on the left,
+    /// what was said on the right, and lines for notes in the room that is left.
+    /// </summary>
     private const string Style = """
 
         :root { color-scheme: light dark; --text: #1d1d1f; --quiet: #6e6e73; --back: #fff; --line: #d2d2d7; }
@@ -164,16 +174,23 @@ public static class Handout
         section { margin: 0 0 3.5rem; }
         img { display: block; width: 100%; height: auto; border-radius: .75rem; box-shadow: 0 0 0 1px var(--line); }
         p { margin: .75rem 0 0; }
-        img + p { margin-top: 1.25rem; }
-        @page { margin: 18mm; }
+        .said { margin-top: 1.25rem; }
+        .said > h2, .said > p:first-child { margin-top: 0; }
+        .lines { display: none; }
+        @page { size: A4; margin: 12mm 14mm; @bottom-right { content: counter(page) " / " counter(pages); font: 7.5pt "Segoe UI", sans-serif; color: #555; } }
         @media print {
-          :root { --text: #000; --quiet: #555; --back: #fff; --line: #ccc; }
-          body { font-size: 10.5pt; }
+          :root { color-scheme: light; --text: #000; --quiet: #555; --back: #fff; --line: #999; }
+          body { font-size: 8.5pt; line-height: 1.45; }
           main { max-width: none; padding: 0; }
-          section { margin-bottom: 10mm; }
-          img { max-width: 130mm; break-inside: avoid; break-after: avoid; }
-          h1, h2 { break-after: avoid; }
-          p { orphans: 3; widows: 3; }
+          h1 { font-size: 13pt; margin: 0 0 4mm; }
+          section { display: grid; grid-template-columns: 57fr 40fr; column-gap: 5mm; min-height: 80mm; margin: 0; padding: 3mm 0; break-inside: avoid; border-top: .25mm solid var(--line); box-sizing: border-box; }
+          img { border-radius: 0; box-shadow: none; outline: .2mm solid var(--line); }
+          .said { grid-column: 2; display: flex; flex-direction: column; margin: 0; }
+          h2 { font-size: 9.5pt; margin: 0 0 1mm; break-after: avoid; }
+          time { font-size: 7.5pt; }
+          p, img + .said p { margin: 0 0 1.5mm; orphans: 3; widows: 3; }
+          .lines { display: block; flex: 1; overflow: hidden; contain: size; }
+          .lines i { display: block; height: 6mm; border-bottom: .2mm solid var(--line); box-sizing: border-box; }
         }
 
         """;

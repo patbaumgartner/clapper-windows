@@ -32,7 +32,7 @@ public sealed class HandoutTests : IDisposable
 
     private static IReadOnlyList<HandoutSection> Sections(Transcript? said, double duration, (double, string)[] chapters, params (double Start, double End)[] cuts) =>
         Handout.Sections(said, TimelineCompiler.Compile("t", duration, cuts.Select(c =>
-            new EditProposal { TakeId = "t", Kind = EditKind.Cut, Start = c.Start, End = c.End, Status = EditStatus.Accepted })), chapters);
+            new EditProposal { TakeId = "t", Kind = EditKind.Cut, Start = c.Start, End = c.End, Status = EditStatus.Accepted })), [.. chapters.Select(c => (c.Item1, c.Item1, c.Item2))]);
 
     [Fact]
     public void Every_slide_gets_its_words_and_a_picture_from_shortly_before_it_goes()
@@ -70,6 +70,14 @@ public sealed class HandoutTests : IDisposable
         Assert.Equal([null, "Ports"], Sections(Say("Hello."), 20, [(5, "Ports")]).Select(s => s.Title));
         Assert.Empty(Sections(Say("Hello."), 20, [], (0, 20)));
         Assert.Empty(Assert.Single(Sections(null, 20, [])).Paragraphs);
+    }
+
+    [Fact]
+    public void The_picture_shows_the_slide_of_the_chapter_and_not_one_that_was_only_passed()
+    {
+        var segments = TimelineCompiler.Compile("t", 40, []);
+        Assert.Equal([10.5, 38.5], Handout.Sections(null, segments, [(0, 12, "Why"), (18, 40, "How")]).Select(s => s.PictureAt));
+        Assert.Equal([16.5, 38.5], Handout.Sections(null, segments, [(0, 0, "By hand"), (18, 18, "How")]).Select(s => s.PictureAt));
     }
 
     [Fact]
@@ -137,7 +145,7 @@ public sealed class HandoutTests : IDisposable
         Accept(take, EditKind.Chapter, 4, 4, text: "Key");
         Accept(take, EditKind.Blur, 4, 8, new EditRegion(0.25, 0.25, 0.5, 0.5));
 
-        var result = new HandoutService(new FfmpegExporter(_runner)).Write(_store, _project.Id, [take.Id]);
+        var result = new HandoutService(new FfmpegExporter(_runner), new PdfPrinter(_runner, browser: null)).Write(_store, _project.Id, [take.Id]);
 
         Assert.Equal((2, 0), (result.SectionCount, result.Warnings.Count));
         Assert.StartsWith(Path.GetFullPath(_store.ExportsDirectory(_project.Id)), result.OutputPath);
@@ -160,7 +168,7 @@ public sealed class HandoutTests : IDisposable
         var first = Record("Part one", "color=c=white:s=640x360:r=10:d=8", Say("First part."));
         var second = Record("Part two", "color=c=black:s=640x360:r=10:d=8", said: null);
         Accept(first, EditKind.Cut, 5, 8);
-        var service = new HandoutService(new FfmpegExporter(_runner));
+        var service = new HandoutService(new FfmpegExporter(_runner), new PdfPrinter(_runner, browser: null));
 
         var html = File.ReadAllText(service.Write(_store, _project.Id, takeIds: null).OutputPath);
 
@@ -173,5 +181,35 @@ public sealed class HandoutTests : IDisposable
         Assert.Contains(".html", Assert.Throws<InvalidOperationException>(() => service.Write(_store, _project.Id, [first.Id], Path.Combine(_root, "notes.docx"))).Message);
         Accept(first, EditKind.Cut, 0, 8);
         Assert.Contains("nothing left", Assert.Throws<InvalidOperationException>(() => service.Write(_store, _project.Id, [first.Id])).Message);
+    }
+
+    [SkippableFact]
+    public void The_handout_is_a_pdf_when_a_browser_can_print_it()
+    {
+        Skip.If(ToolLocator.Find("ffmpeg") is null, "ffmpeg is not installed");
+        var printer = new PdfPrinter(_runner);
+        Skip.IfNot(printer.IsAvailable, "no browser is installed");
+        var take = Record("Week 5", "color=c=white:s=640x360:r=10:d=8", Say("Hello all."));
+
+        var path = new HandoutService(new FfmpegExporter(_runner), printer).Write(_store, _project.Id, [take.Id]).OutputPath;
+
+        Assert.EndsWith(".pdf", path);
+        Assert.Equal("%PDF"u8.ToArray(), File.ReadAllBytes(path)[..4]);
+    }
+
+    [SkippableFact]
+    public void A_browser_that_fails_still_leaves_a_page_to_read()
+    {
+        Skip.If(ToolLocator.Find("ffmpeg") is null, "ffmpeg is not installed");
+        var take = Record("Week 5", "color=c=white:s=640x360:r=10:d=8", Say("Hello all."));
+        var service = new HandoutService(new FfmpegExporter(_runner), new PdfPrinter(_runner, ToolLocator.Ffmpeg)); // starts, but prints nothing
+
+        var result = service.Write(_store, _project.Id, [take.Id]);
+
+        Assert.Contains("<p>Hello all.</p>", File.ReadAllText(result.OutputPath));
+        Assert.Contains("web page", Assert.Single(result.Warnings));
+        var asked = Path.Combine(_root, "notes.pdf");
+        Assert.Throws<InvalidOperationException>(() => service.Write(_store, _project.Id, [take.Id], asked));
+        Assert.False(File.Exists(asked));
     }
 }

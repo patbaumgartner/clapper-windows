@@ -33,7 +33,8 @@ Three things live elsewhere:
   (`~/.clapper/staging` on Linux and macOS). They are commands you ran *whether or not* a recording was running, with secrets masked.
   Clapper picks out what belongs to a take and drops entries older than 14 days whenever it reads the file.
 
-Delete these folders and nothing is left. Audio extracted for whisper goes to the temp folder and is deleted right after.
+Delete these folders and nothing is left. Audio extracted for whisper goes to the temp folder and is deleted right after, and so
+do the pictures for a handout. Edge (or Chrome) prints the PDF on your PC, with an empty profile of its own, from a page that loads nothing.
 
 ## The event log
 

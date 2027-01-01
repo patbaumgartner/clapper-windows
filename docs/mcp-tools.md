@@ -18,7 +18,7 @@
 | `get_event_log` | `projectId`, `takeId?`, `kind?`, `since?`, `until?` | What happened, one line per event, secrets masked |
 | `get_frame` | `projectId`, `takeId?`, `time`, `outputPath?` | One frame as an image, also saved as PNG |
 | `get_captions` | `projectId`, `takeId?` | Captions (SubRip) in the time of the finished video |
-| `write_handout` | `projectId`, `takeId?`, `takeIds?` | A web page with every slide and what was said to it. Chapters divide it, so `find_slides` first |
+| `write_handout` | `projectId`, `takeId?`, `takeIds?` | A PDF with every slide and what was said to it. Chapters divide it, so `find_slides` first |
 | `list_proposals` | `projectId`, `status?` | Suggested edits: `proposed`, `accepted` or `rejected` |
 | `get_stats` | `projectId` | Recorded time, number of suggestions, time saved |
 | `list_export_profiles` | | `youtube`, `shorts`, `linkedin`, `x`, `gif` with their sizes |

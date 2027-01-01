@@ -222,7 +222,7 @@ public static class ClapperTools
                     ("projectId", ToolArgs.StringProperty("Project id."), true),
                     ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false)),
                 ctx.GetCaptions),
-            new Tool("write_handout", "Writes the handout of a lecture: one web page with a picture of every chapter or slide and what was said to it, without what was cut. Needs a transcript; accepted chapters divide it, so find_slides first. Goes into the project's exports folder.",
+            new Tool("write_handout", "Writes the handout of a lecture: a PDF (a web page where no browser can print one) with a picture of every chapter or slide and what was said to it, without what was cut. Needs a transcript; accepted chapters divide it, so find_slides first. Goes into the project's exports folder.",
                 ToolArgs.ObjectSchema(
                     ("projectId", ToolArgs.StringProperty("Project id."), true),
                     ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false),

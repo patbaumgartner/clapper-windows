@@ -234,7 +234,8 @@ public sealed class MainViewModelTests : IDisposable
 
         Assert.Equal("Your handout is ready.", _main.Notice);
         _main.NoticeActionCommand.Execute(null);
-        Assert.Contains("<p>Ports.</p>", File.ReadAllText(_shell.Shown!));
+        Assert.Contains("-handout.", _shell.Shown); // a PDF where a browser can print one
+        Assert.True(new FileInfo(_shell.Shown!).Length > 1000);
         Assert.NotEqual(TakeStatus.Exported, _main.SelectedTake!.Status);
     }
 

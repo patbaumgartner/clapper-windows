@@ -467,8 +467,8 @@
                                       Content="Soft background around the video" ToolTip="Fills the frame with a blurred copy of the video instead of plain bars"/>
                             <Rectangle Height="1" Fill="{DynamicResource Line}" Margin="0,10"/>
                             <CheckBox IsChecked="{Binding Export.Handout}" IsEnabled="{Binding Export.CanWriteHandout}"
-                                      Content="Handout to read" ToolTipService.ShowOnDisabled="True"
-                                      ToolTip="One page with every slide and what you said to it. Needs the spoken text; chapters divide it."/>
+                                      Content="Handout (PDF)" ToolTipService.ShowOnDisabled="True"
+                                      ToolTip="Every slide and what you said to it, for your students. Needs the spoken text; chapters divide it."/>
                         </StackPanel>
                     </Border>
                     <UniformGrid Rows="1" Margin="0,22,0,0">

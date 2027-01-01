@@ -88,7 +88,10 @@ public sealed record EditProposal
     /// <summary>Start of the affected range in seconds from the start of the take. Chapters use it as the chapter time.</summary>
     public double Start { get; set; }
 
-    /// <summary>End of the affected range in seconds from the start of the take.</summary>
+    /// <summary>
+    /// End of the affected range in seconds from the start of the take. A chapter goes on until the next one; here it
+    /// can say until when its slide was shown, or the same as <see cref="Start"/>.
+    /// </summary>
     public double End { get; set; }
 
     /// <summary>Human readable explanation shown in the review screen, e.g. "filler word: um".</summary>

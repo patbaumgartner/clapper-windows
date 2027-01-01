@@ -148,7 +148,7 @@ public static partial class CliApp
     {
         var options = Options.Parse(args);
         var store = StoreFor(options);
-        var project = RequireProject(store, options.RequirePositional(0, "handout <projectId> [--take <id> | --all-takes | --takes <id>,<id>] [--out <file>.html]"));
+        var project = RequireProject(store, options.RequirePositional(0, "handout <projectId> [--take <id> | --all-takes | --takes <id>,<id>] [--out <file>.pdf|.html]"));
         if (!JoinsTakes(store, project, options, out var takeIds))
         {
             takeIds = [ResolveTake(store, project, options.Value("take")).Id];
