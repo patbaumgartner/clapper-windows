@@ -15,7 +15,7 @@ public sealed class Options
     /// </summary>
     private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase)
     {
-        "activate", "all", "all-profiles", "all-takes", "auto-approve", "clean-voice", "mic", "no-activity",
+        "activate", "all", "all-profiles", "all-takes", "auto-approve", "clean-voice", "mic", "no-activity", "restore",
         "system-sound", "test-pattern", "track-clicks", "vtt", "yes", "youtube",
     };
 
@@ -38,6 +38,29 @@ public sealed class Options
         return double.TryParse(Value(name), NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
             ? number
             : throw new InvalidOperationException($"--{name} needs a number, for example --{name} 12.5");
+    }
+
+    /// <summary>A moment as seconds, m:ss or h:mm:ss, or null when it was not given.</summary>
+    public double? Time(string name)
+    {
+        if (!Has(name))
+        {
+            return null;
+        }
+
+        var parts = (Value(name) ?? string.Empty).Split(':');
+        var seconds = 0.0;
+        foreach (var part in parts)
+        {
+            if (parts.Length > 3 || !double.TryParse(part, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number))
+            {
+                throw new InvalidOperationException($"--{name} needs a time, for example --{name} 90 or --{name} 1:30");
+            }
+
+            seconds = seconds * 60 + number;
+        }
+
+        return seconds;
     }
 
     /// <summary>An option with a fixed set of values, matched without regard to case or dashes.</summary>

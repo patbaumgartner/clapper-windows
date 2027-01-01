@@ -253,6 +253,52 @@ public class CliEndToEndTests : IDisposable
         }
     }
 
+    /// <summary>A lecture on disk, without a real video: editing needs none.</summary>
+    private (Core.Storage.ProjectStore Store, string ProjectId) SeedLecture()
+    {
+        var store = new Core.Storage.ProjectStore(_root);
+        var project = store.CreateProject("Lecture");
+        var take = store.CreateTake(project.Id, "Week 1");
+        (take.DurationSeconds, take.SourceWidth, take.SourceHeight, take.CameraFile) = (60, 1920, 1080, "camera.mp4");
+        store.SaveTake(project.Id, take);
+        SeedTranscript(store, project.Id, take.Id,
+            (1, 2, "Welcome."), (3, 4, "I"), (4, 5, "lost"), (5, 6, "it."), (7, 8, "Scrum"), (8, 9, "works."));
+        return (store, project.Id);
+    }
+
+    [Fact]
+    public void Whole_sentences_are_cut_and_brought_back_by_number()
+    {
+        var (store, projectId) = SeedLecture();
+
+        Assert.Contains(RunCli("sentences", projectId).StdOut.Split('\n'), line => line.TrimStart().StartsWith("2 ", StringComparison.Ordinal) && line.Contains("0:03  I lost it."));
+        Assert.Equal(0, RunCli("cut", projectId, "--sentences", "2-3").ExitCode);
+        Assert.Contains("x", RunCli("sentences", projectId).StdOut.Split('\n')[1][..7]);
+        Assert.Equal(0, RunCli("cut", projectId, "--sentences", "3", "--restore").ExitCode);
+
+        var cut = Assert.Single(store.LoadPlan(projectId));
+        Assert.Equal((2.9, 6.9), (cut.Start, cut.End));
+        Assert.Contains("There is no sentence 9", RunCli("cut", projectId, "--sentences", "9").StdErr);
+        Assert.Contains("is not a sentence number", RunCli("cut", projectId, "--sentences", "2-x").StdErr);
+        Assert.Contains("inside the take", RunCli("cut", projectId, "--from", "2:00", "--to", "2:10").StdErr);
+    }
+
+    [Fact]
+    public void The_camera_is_placed_from_a_moment_on()
+    {
+        var (store, projectId) = SeedLecture();
+
+        Assert.Equal(0, RunCli("camera", projectId, "--place", "full").ExitCode);
+        Assert.Equal(0, RunCli("camera", projectId, "--at", "0:20", "--place", "bottom-left", "--size", "0.4").ExitCode);
+
+        var plan = store.LoadPlan(projectId).OrderBy(e => e.Start).ToList();
+        Assert.Equal([(0, 20, CameraLook.Full), (20, 60, CameraLook.Bubble)], plan.Select(e => (e.Start, e.End, e.Camera!.Value)));
+        Assert.Equal(0.4, plan[1].Region!.Value.Height, 0.001);
+        Assert.Contains("is not a place", RunCli("camera", projectId, "--place", "somewhere").StdErr);
+        Assert.Contains("needs a time", RunCli("camera", projectId, "--at", "soon", "--place", "full").StdErr);
+        Assert.Contains("inside the take", RunCli("camera", projectId, "--at", "2:00", "--place", "full").StdErr);
+    }
+
     [Fact]
     public void Unknown_command_explains_itself()
     {

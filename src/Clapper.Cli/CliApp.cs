@@ -16,7 +16,7 @@ namespace PatBaumgartner.Clapper.Cli;
 /// The clapper command line. Every command is a thin wrapper around Clapper.Core, so what
 /// works here works identically in the desktop app and over MCP.
 /// </summary>
-public static class CliApp
+public static partial class CliApp
 {
     /// <summary>The full version, "0.3.0-snapshot.12" included, without the commit hash the SDK appends.</summary>
     public static string Version { get; } = typeof(CliApp).Assembly
@@ -60,6 +60,9 @@ public static class CliApp
                 "devices" => Devices(args[1..], stdout),
                 "doctor" => Doctor.Run(Options.Parse(args[1..]), stdout),
                 "setup" => Setup.Run(Options.Parse(args[1..]), stdout),
+                "sentences" => ListSentences(args[1..], stdout),
+                "cut" => Cut(args[1..], stdout),
+                "camera" => Camera(args[1..], stdout),
                 "accept" => Decide(args[1..], stdout, EditStatus.Accepted, "accept"),
                 "reject" => Decide(args[1..], stdout, EditStatus.Rejected, "reject"),
                 "undo" => Decide(args[1..], stdout, EditStatus.Proposed, "undo"),
@@ -1073,6 +1076,13 @@ public static class CliApp
               accept <projectId> <id>... | --all      Accept proposals into the video
               reject <projectId> <id>... | --all      Reject proposals
               undo <projectId> <id>... | --all        Take a decision back
+              sentences <projectId> [--take <id>]     What was said, one numbered sentence per line
+              cut <projectId> --sentences 3,7-9       Cut whole sentences [--restore brings them back]
+              cut <projectId> --from 1:10 --to 1:25   Cut a time range
+              camera <projectId> --at 2:30            Where you are in the picture from then on [--to 5:00]
+                  --place <corner>|center|full|hidden A corner is bottomRight, bottomLeft, topRight or topLeft
+                  --place 0.3,0.6                     Anywhere: the middle of the circle, as shares of the picture
+                  --size 0.4                          Share of the height of the picture (default 0.25)
               chapters <projectId> [--youtube]        Chapters in the time of the finished video [--all-takes]
               captions <projectId> [--vtt] [--out f]  Captions in the time of the finished video
               frame <projectId> --time <s> [--out f]  Save one frame as PNG
