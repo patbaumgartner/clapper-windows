@@ -20,6 +20,9 @@ public sealed record AppSettings
 
     public bool LogActivity { get; init; } = true;
 
+    /// <summary>"Not now" on the card that offers speech to text.</summary>
+    public bool SkipSpeechSetup { get; init; }
+
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Clapper", "settings.json");
 

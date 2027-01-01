@@ -13,24 +13,20 @@ public sealed class RecordingViewModel : ObservableObject, IDisposable
 
     private readonly MainViewModel _main;
     private readonly ProjectStore _store;
-    private readonly string _settingsPath;
     private readonly Func<RecordingService> _createService;
-    private AppSettings _settings;
     private RecordingService? _service;
     private (string ProjectId, string TakeId) _take;
     private DateTime _startedAt;
     private int _chapterCount;
 
-    public RecordingViewModel(MainViewModel main, ProjectStore store, string? settingsPath = null, Func<RecordingService>? createService = null)
+    public RecordingViewModel(MainViewModel main, ProjectStore store, Func<RecordingService>? createService = null)
     {
         _main = main;
         _store = store;
-        _settingsPath = settingsPath ?? AppSettings.DefaultPath;
-        _settings = AppSettings.Load(_settingsPath);
         _createService = createService ?? (() => new RecordingService(store));
-        _systemSound = _settings.UseSystemSound;
-        _followClicks = _settings.FollowClicks;
-        _logActivity = _settings.LogActivity;
+        _systemSound = main.Settings.UseSystemSound;
+        _followClicks = main.Settings.FollowClicks;
+        _logActivity = main.Settings.LogActivity;
 
         StartCommand = new RelayCommand(() => _ = StartAsync(), () => !IsRecording && !_main.IsBusy && _main.SelectedProject is not null);
         StopCommand = new RelayCommand(() => _ = StopAsync(), () => IsRecording);
@@ -108,10 +104,10 @@ public sealed class RecordingViewModel : ObservableObject, IDisposable
         Fill(Microphones, [NoMicrophone, .. devices.Where(d => !d.IsVideo).Select(d => d.Name)]);
         Fill(Cameras, [NoCamera, .. devices.Where(d => d.IsVideo).Select(d => d.Name)]);
 
-        Display = DisplayChoices.FirstOrDefault(d => d.Number == _settings.Display) ?? DisplayChoices.FirstOrDefault();
-        Microphone = !_settings.UseMicrophone ? NoMicrophone
-            : Microphones.FirstOrDefault(m => m == _settings.Microphone) ?? Microphones.Skip(1).FirstOrDefault() ?? NoMicrophone;
-        Camera = Cameras.FirstOrDefault(c => c == _settings.Camera) ?? NoCamera;
+        Display = DisplayChoices.FirstOrDefault(d => d.Number == _main.Settings.Display) ?? DisplayChoices.FirstOrDefault();
+        Microphone = !_main.Settings.UseMicrophone ? NoMicrophone
+            : Microphones.FirstOrDefault(m => m == _main.Settings.Microphone) ?? Microphones.Skip(1).FirstOrDefault() ?? NoMicrophone;
+        Camera = Cameras.FirstOrDefault(c => c == _main.Settings.Camera) ?? NoCamera;
     }
 
     private static void Fill<T>(ObservableCollection<T> target, IEnumerable<T> items)
@@ -251,17 +247,16 @@ public sealed class RecordingViewModel : ObservableObject, IDisposable
 
     private void SaveChoices()
     {
-        _settings = new AppSettings
+        _main.SaveSettings(settings => settings with
         {
             Display = Display?.Number ?? 1,
             UseMicrophone = Microphone != NoMicrophone,
-            Microphone = Microphone == NoMicrophone ? _settings.Microphone : Microphone,
+            Microphone = Microphone == NoMicrophone ? settings.Microphone : Microphone,
             Camera = Camera == NoCamera ? null : Camera,
             UseSystemSound = SystemSound,
             FollowClicks = FollowClicks,
             LogActivity = LogActivity,
-        };
-        _settings.Save(_settingsPath);
+        });
     }
 
     /// <summary>Closing the app in the middle of a recording still saves the take.</summary>

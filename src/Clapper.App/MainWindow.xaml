@@ -84,16 +84,16 @@
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <!-- ffmpeg is missing -->
-            <Border Style="{StaticResource Group}" Margin="0,0,0,16" Visibility="{Binding IsFfmpegMissing, Converter={StaticResource Show}}">
+            <!-- something is missing -->
+            <Border Style="{StaticResource Group}" Margin="0,0,0,16" DataContext="{Binding Setup}" Visibility="{Binding IsVisible, Converter={StaticResource Show}}">
                 <DockPanel>
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Content="Copy command" Command="{Binding CopyInstallCommand}" Margin="0,0,8,0"/>
-                        <Button Content="Check again" Command="{Binding CheckSetupCommand}" Style="{StaticResource Primary}"/>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="20,0,0,0">
+                        <Button Content="Not now" Command="{Binding NotNowCommand}" Margin="0,0,8,0" Visibility="{Binding CanWait, Converter={StaticResource Show}}"/>
+                        <Button Content="Install" Command="{Binding InstallCommand}" Style="{StaticResource Primary}"/>
                     </StackPanel>
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="One thing is missing: ffmpeg" Style="{StaticResource Strong}"/>
-                        <TextBlock Style="{StaticResource Note}" Text="{Binding InstallCommand, StringFormat='Clapper records and exports with it. Install it with: {0}'}"/>
+                        <TextBlock Text="{Binding Title}" Style="{StaticResource Strong}"/>
+                        <TextBlock Style="{StaticResource Note}" Text="{Binding Text}" TextWrapping="Wrap"/>
                     </StackPanel>
                 </DockPanel>
             </Border>
