@@ -30,6 +30,9 @@ public sealed partial class ScreenRecorder : IDisposable
     /// <summary>An ffmpeg that has not reported a frame after this long never will.</summary>
     private static readonly TimeSpan PictureStartTimeout = TimeSpan.FromSeconds(15);
 
+    /// <summary>How long the first picture may take. Opening a microphone alone can take two seconds.</summary>
+    internal TimeSpan FirstPictureTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
     private const string SystemSoundFile = "system-sound.pcm";
 
     private readonly IProcessRunner _runner;
@@ -63,9 +66,27 @@ public sealed partial class ScreenRecorder : IDisposable
 
     /// <summary>
     /// Starts a recording into <paramref name="takeDirectory"/>. Throws with ffmpeg's own explanation
-    /// when it is missing or gives up right away (unknown window, busy camera, no display).
+    /// when it is missing or gives up right away (busy camera, no display). When the graphics card
+    /// delivers no picture, the next slower way is tried, so that nobody talks for an hour to a recording that is empty.
     /// </summary>
     public void Start(RecordingSpec spec, string takeDirectory)
+    {
+        while (!TryStart(spec, takeDirectory))
+        {
+            spec = spec with
+            {
+                Method = spec.Method switch
+                {
+                    CaptureMethod.GpuEncoded => CaptureMethod.Gpu,
+                    CaptureMethod.Gpu => CaptureMethod.Gdi,
+                    _ => throw new InvalidOperationException($"The recording could not start: no picture arrived. ffmpeg says: {ErrorSummary()}"),
+                },
+            };
+        }
+    }
+
+    /// <summary>False when ffmpeg runs but records nothing.</summary>
+    private bool TryStart(RecordingSpec spec, string takeDirectory)
     {
         if (IsRecording)
         {
@@ -109,6 +130,14 @@ public sealed partial class ScreenRecorder : IDisposable
                     throw new InvalidOperationException($"The recording could not start. ffmpeg says: {ErrorSummary()}");
                 }
             }
+
+            if (HasPicture(takeDirectory))
+            {
+                return true;
+            }
+
+            KillRecording();
+            return false;
         }
         catch
         {
@@ -117,6 +146,23 @@ public sealed partial class ScreenRecorder : IDisposable
             _process = null;
             throw;
         }
+    }
+
+    /// <summary>Waits for the first chunk; ffmpeg creates it with the first picture.</summary>
+    private bool HasPicture(string takeDirectory)
+    {
+        var patience = Stopwatch.StartNew();
+        while (ListChunks(takeDirectory).Count == 0)
+        {
+            if (_process is not { HasExited: false } || patience.Elapsed > FirstPictureTimeout)
+            {
+                return ListChunks(takeDirectory).Count > 0;
+            }
+
+            Thread.Sleep(50);
+        }
+
+        return true;
     }
 
     private void StartSystemSound(RecordingSpec spec, string takeDirectory)

@@ -167,8 +167,8 @@ public sealed class RecordingService : IDisposable
         var finalize = _recorder.Finalize(takeDirectory, videoPath);
         if (!finalize.Success)
         {
-            return RecordingOutcome.Fail(takeId,
-                string.IsNullOrEmpty(finalize.StdErr) ? finalize.StdOut : finalize.StdErr.Trim());
+            var reason = string.IsNullOrEmpty(finalize.StdErr) ? finalize.StdOut : finalize.StdErr.Trim();
+            return RecordingOutcome.Fail(takeId, _recorder.ErrorSummary() is { Length: > 0 } said ? $"{reason} ffmpeg says: {said}" : reason);
         }
 
         VideoInfo source;
