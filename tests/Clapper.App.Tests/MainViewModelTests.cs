@@ -120,6 +120,77 @@ public sealed class MainViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Every_change_can_be_taken_back_and_done_again()
+    {
+        CreateProject("Undo");
+        await RecordAsync(3);
+        await _main.Recording.StopAsync();
+        var review = _main.Review;
+
+        review.Add(EditKind.Cut, 1, 2, null, null);
+        review.Move(review.Items[0], 0.5, 2);
+        Assert.Equal((0.5, 2), (review.Items[0].Proposal.Start, review.Items[0].Proposal.End));
+        Assert.True(review.Items[0].IsAccepted);
+        review.RemoveCommand.Execute(review.Items[0]);
+        Assert.Empty(review.Items);
+
+        review.StepBackCommand.Execute(null);
+        Assert.Equal(0.5, review.Items[0].Start);
+        review.StepBackCommand.Execute(null);
+        Assert.Equal(1, review.Items[0].Start);
+        review.StepBackCommand.Execute(null);
+        Assert.Empty(review.Items);
+        Assert.False(review.StepBackCommand.CanExecute(null));
+
+        review.StepForwardCommand.Execute(null);
+        review.StepForwardCommand.Execute(null);
+        Assert.Equal(0.5, review.Items[0].Start);
+        Assert.Equal(_main.SelectedTake!.DurationSeconds - 1.5, review.OutputDuration, 0.01);
+    }
+
+    [Fact]
+    public async Task An_edit_cannot_be_moved_out_of_the_take_or_to_nothing()
+    {
+        CreateProject("Bounds");
+        await RecordAsync(3);
+        await _main.Recording.StopAsync();
+        var review = _main.Review;
+        var length = _main.SelectedTake!.DurationSeconds;
+
+        review.Add(EditKind.Cut, 1, 2, null, null);
+        review.Move(review.Items[0], -5, 99);
+        Assert.Equal(0, review.Items[0].Start);
+        Assert.Equal(length, review.Items[0].Proposal.End, 0.01);
+
+        review.Move(review.Items[0], 1, 1);
+        Assert.Equal(1.1, review.Items[0].Proposal.End, 0.001);
+    }
+
+    [Fact]
+    public async Task Deciding_by_keyboard_goes_on_to_the_next_suggestion()
+    {
+        CreateProject("Keys");
+        await RecordAsync(3);
+        await _main.Recording.StopAsync();
+        foreach (var n in new[] { 1, 2 })
+        {
+            _store.SaveProposal(_main.SelectedProject!.Id, new EditProposal
+            {
+                Id = $"s-{n}", TakeId = _main.SelectedTake!.Id, Kind = EditKind.Cut, Start = n, End = n + 0.5, ProposedBy = "rough-cut",
+            });
+        }
+
+        _main.RefreshFromDisk();
+        _main.Review.Selected = _main.Review.Items[0];
+
+        _main.Review.DecideSelected(accept: true);
+        Assert.Equal("s-2", _main.Review.Selected!.Id);
+        _main.Review.DecideSelected(accept: false);
+        Assert.True(_main.Review.Items[0].IsAccepted);
+        Assert.True(_main.Review.Items[1].IsRejected);
+    }
+
+    [Fact]
     public async Task Export_reports_progress_and_offers_the_folder()
     {
         CreateProject("Export");

@@ -177,7 +177,7 @@
                                    Text="It finds pauses, slips and long builds and suggests what to do with them. You decide about each one."/>
                     </StackPanel>
 
-                    <ListBox Grid.Row="2" ItemsSource="{Binding Review.Items}" SelectedItem="{Binding Review.Selected}"
+                    <ListBox x:Name="EditList" Grid.Row="2" ItemsSource="{Binding Review.Items}" SelectedItem="{Binding Review.Selected}"
                              ItemContainerStyle="{StaticResource CardItem}" AutomationProperties.Name="Edits"
                              VirtualizingPanel.ScrollUnit="Pixel">
                         <ListBox.ItemTemplate>
@@ -200,7 +200,11 @@
                                     </UniformGrid>
                                     <DockPanel Margin="18,6,0,0" Visibility="{Binding IsDecided, Converter={StaticResource Show}}">
                                         <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Undo" CommandParameter="{Binding}"
-                                                Command="{Binding DataContext.Review.UndoCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"/>
+                                                Command="{Binding DataContext.Review.UndoCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                Visibility="{Binding IsMine, Converter={StaticResource Hide}}"/>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Remove" CommandParameter="{Binding}"
+                                                Command="{Binding DataContext.Review.RemoveCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                Visibility="{Binding IsMine, Converter={StaticResource Show}}"/>
                                         <TextBlock Text="{Binding Verdict}" VerticalAlignment="Center">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock" BasedOn="{StaticResource Note}">
@@ -362,7 +366,7 @@
                         <TextBlock Text="Captions" VerticalAlignment="Center"/>
                         <ComboBox Grid.Column="1" ItemsSource="{Binding Export.CaptionChoices}" SelectedItem="{Binding Export.Captions}"
                                   IsEnabled="{Binding Review.HasTranscript}" AutomationProperties.Name="Captions"/>
-                        <TextBlock Grid.Row="1" Text="Camera" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Row="1" Text="Camera" VerticalAlignment="Center" Margin="0,8,0,0"/>
                         <ComboBox Grid.Row="1" Grid.Column="1" Margin="0,8,0,0" ItemsSource="{Binding Export.CameraChoices}" SelectedItem="{Binding Export.Camera}"
                                   AutomationProperties.Name="Camera position">
                             <ComboBox.Style>

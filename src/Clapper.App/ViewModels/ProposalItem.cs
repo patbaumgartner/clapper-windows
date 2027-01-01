@@ -59,6 +59,9 @@ public sealed class ProposalItem(EditProposal proposal, Action<ProposalItem> tex
 
     public bool IsDecided => !IsWaiting;
 
+    /// <summary>Added by hand in the app. There is no suggestion to go back to, so it can be removed for good.</summary>
+    public bool IsMine => Proposal.ProposedBy == "user";
+
     public string Verdict => IsAccepted ? "In the video" : "Left out";
 
     /// <summary>What a screen reader says for the whole card.</summary>

@@ -14,8 +14,14 @@ namespace Clapper.App.ViewModels;
 /// <summary>The suggestions for the selected take, the user's verdicts, and what the video becomes with them.</summary>
 public sealed class ReviewViewModel : ObservableObject
 {
+    /// <summary>Shorter edits cannot be seen or heard, and could not be grabbed again.</summary>
+    public const double ShortestEdit = 0.1;
+
     private readonly MainViewModel _main;
     private readonly ProjectStore _store;
+    private readonly Stack<Snapshot> _undo = [];
+    private readonly Stack<Snapshot> _redo = [];
+    private (string? ProjectId, string? TakeId) _shown;
 
     public ReviewViewModel(MainViewModel main, ProjectStore store)
     {
@@ -26,6 +32,9 @@ public sealed class ReviewViewModel : ObservableObject
         AcceptCommand = new RelayCommand(item => Decide(item, EditStatus.Accepted));
         RejectCommand = new RelayCommand(item => Decide(item, EditStatus.Rejected));
         UndoCommand = new RelayCommand(item => Decide(item, EditStatus.Proposed));
+        RemoveCommand = new RelayCommand(Remove);
+        StepBackCommand = new RelayCommand(() => Step(_undo, _redo), () => _undo.Count > 0);
+        StepForwardCommand = new RelayCommand(() => Step(_redo, _undo), () => _redo.Count > 0);
         AcceptAllCommand = new RelayCommand(AcceptAll, () => WaitingCount > 0);
         CopyChaptersCommand = new RelayCommand(CopyChapters);
     }
@@ -87,6 +96,9 @@ public sealed class ReviewViewModel : ObservableObject
     public ICommand AcceptCommand { get; }
     public ICommand RejectCommand { get; }
     public ICommand UndoCommand { get; }
+    public ICommand RemoveCommand { get; }
+    public ICommand StepBackCommand { get; }
+    public ICommand StepForwardCommand { get; }
     public ICommand AcceptAllCommand { get; }
     public ICommand CopyChaptersCommand { get; }
 
@@ -98,6 +110,14 @@ public sealed class ReviewViewModel : ObservableObject
         Segments = [];
         Titles = [];
         HasTranscript = false;
+
+        var shown = (_main.SelectedProject?.Id, _main.SelectedTake?.Id);
+        if (shown != _shown)
+        {
+            _shown = shown;
+            _undo.Clear();
+            _redo.Clear();
+        }
 
         if (_main is { SelectedProject: { } project, SelectedTake: { } take })
         {
@@ -179,9 +199,102 @@ public sealed class ReviewViewModel : ObservableObject
             return;
         }
 
+        Change([item.Id], () => _store.SetProposalStatus(project.Id, item.Id, status));
+    }
+
+    /// <summary>Decides about the selected edit and goes on to the next one that waits, for reviewing by keyboard.</summary>
+    public void DecideSelected(bool accept)
+    {
+        if (Selected is not { } item)
+        {
+            return;
+        }
+
+        if (!accept && item.IsMine)
+        {
+            Remove(item);
+            return;
+        }
+
+        Decide(item, accept ? EditStatus.Accepted : EditStatus.Rejected);
+        Selected = Items.SkipWhile(i => i.Id != item.Id).FirstOrDefault(i => i.IsWaiting)
+            ?? Items.FirstOrDefault(i => i.IsWaiting)
+            ?? Selected;
+    }
+
+    /// <summary>Moves an edit to another time. Its verdict stays.</summary>
+    public void Move(ProposalItem item, double start, double end)
+    {
+        if (_main is not { SelectedProject: { } project, SelectedTake: { } take })
+        {
+            return;
+        }
+
+        var isPoint = item.Kind == EditKind.Chapter;
+        var shortest = isPoint ? 0 : ShortestEdit;
+        start = Math.Round(Math.Clamp(start, 0, Math.Max(0, take.DurationSeconds - shortest)), 2);
+        end = isPoint ? start : Math.Round(Math.Max(start + shortest, Math.Min(end, take.DurationSeconds)), 2);
+        Change([item.Id], () => _store.UpdateProposal(project.Id, item.Proposal with { Start = start, End = end }));
+    }
+
+    private void Remove(object? parameter)
+    {
+        if (parameter is ProposalItem item && _main.SelectedProject is { } project)
+        {
+            Change([item.Id], () => _store.DeleteProposal(project.Id, item.Id));
+        }
+    }
+
+    // ---------------------------------------------------------------- undo
+
+    /// <summary>Edits the way they were before a change; null for one that did not exist.</summary>
+    private sealed record Snapshot(IReadOnlyDictionary<string, EditProposal?> Edits);
+
+    private Snapshot Remember(string projectId, IEnumerable<string> ids) =>
+        new(ids.ToDictionary(id => id, id => _store.LoadProposal(projectId, id)));
+
+    /// <summary>Every change the user makes goes through here, so each one can be taken back.</summary>
+    private void Change(IReadOnlyList<string> ids, Action change)
+    {
+        if (_main.SelectedProject is not { } project)
+        {
+            return;
+        }
+
         _main.Try(() =>
         {
-            _store.SetProposalStatus(project.Id, item.Id, status);
+            var before = Remember(project.Id, ids);
+            change();
+            _undo.Push(before);
+            _redo.Clear();
+            Refresh();
+        });
+    }
+
+    private void Step(Stack<Snapshot> from, Stack<Snapshot> to)
+    {
+        if (_main.SelectedProject is not { } project || from.Count == 0)
+        {
+            return;
+        }
+
+        _main.Try(() =>
+        {
+            var target = from.Pop();
+            var now = Remember(project.Id, target.Edits.Keys);
+            foreach (var (id, edit) in target.Edits)
+            {
+                if (edit is null)
+                {
+                    _store.DeleteProposal(project.Id, id);
+                }
+                else
+                {
+                    _store.UpdateProposal(project.Id, edit);
+                }
+            }
+
+            to.Push(now);
             Refresh();
         });
     }
@@ -193,15 +306,8 @@ public sealed class ReviewViewModel : ObservableObject
             return;
         }
 
-        _main.Try(() =>
-        {
-            foreach (var item in Items.Where(i => i.IsWaiting).ToList())
-            {
-                _store.SetProposalStatus(project.Id, item.Id, EditStatus.Accepted);
-            }
-
-            Refresh();
-        });
+        var ids = Items.Where(i => i.IsWaiting).Select(i => i.Id).ToList();
+        Change(ids, () => ids.ForEach(id => _store.SetProposalStatus(project.Id, id, EditStatus.Accepted)));
     }
 
     /// <summary>Saves an edit the user made by hand. It is their own decision, so it needs no review.</summary>
@@ -212,24 +318,23 @@ public sealed class ReviewViewModel : ObservableObject
             return;
         }
 
-        _main.Try(() =>
+        var proposal = new EditProposal
         {
-            var proposal = new EditProposal
-            {
-                Id = $"user-{Guid.NewGuid().ToString("N")[..12]}",
-                TakeId = take.Id,
-                Kind = kind,
-                Start = Math.Round(start, 2),
-                End = Math.Round(end, 2),
-                Region = region,
-                Text = text,
-                Speed = kind == EditKind.SpeedUp ? 4 : null,
-                Reason = "Added by you",
-                ProposedBy = "user",
-            };
+            Id = $"user-{Guid.NewGuid().ToString("N")[..12]}",
+            TakeId = take.Id,
+            Kind = kind,
+            Start = Math.Round(start, 2),
+            End = Math.Round(end, 2),
+            Region = region,
+            Text = text,
+            Speed = kind == EditKind.SpeedUp ? 4 : null,
+            Reason = "Added by you",
+            ProposedBy = "user",
+        };
+        Change([proposal.Id], () =>
+        {
             _store.SaveProposal(project.Id, proposal);
             _store.SetProposalStatus(project.Id, proposal.Id, EditStatus.Accepted);
-            Refresh();
         });
     }
 
@@ -237,11 +342,7 @@ public sealed class ReviewViewModel : ObservableObject
     {
         if (_main.SelectedProject is { } project)
         {
-            _main.Try(() =>
-            {
-                _store.UpdateProposal(project.Id, item.Proposal);
-                Refresh();
-            });
+            Change([item.Id], () => _store.UpdateProposal(project.Id, item.Proposal));
         }
     }
 

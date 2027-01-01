@@ -22,4 +22,8 @@
     <ProjectReference Include="..\Clapper.Core\Clapper.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Clapper.App.Tests" />
+  </ItemGroup>
+
 </Project>
