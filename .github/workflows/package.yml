@@ -1,0 +1,105 @@
+name: Package
+
+# Builds every download. CI runs it on each change, so packaging problems show up before a release.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version to stamp into the binaries, for example 0.3.0 or 0.3.0-snapshot.12
+        type: string
+        required: true
+      label:
+        description: Name used in the file names, for example v0.3.0 or snapshot
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version }}
+  LABEL: ${{ inputs.label }}
+
+jobs:
+  binaries:
+    name: Package ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - { rid: win-x64, os: windows-latest, run: true }
+          - { rid: win-arm64, os: windows-latest, run: false }
+          - { rid: linux-x64, os: ubuntu-latest, run: true }
+          - { rid: linux-arm64, os: ubuntu-latest, run: false }
+          - { rid: osx-arm64, os: macos-latest, run: true }
+          - { rid: osx-x64, os: macos-latest, run: false }
+    env:
+      RID: ${{ matrix.rid }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish the command line
+        run: |
+          dotnet publish src/Clapper.Cli -c Release -r "$RID" --self-contained \
+            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=none \
+            -p:Version="$VERSION" -o out/cli
+          cp LICENSE out/cli/
+          mkdir -p out/cli/shell
+          cp tools/shell/*.* out/cli/shell/
+
+      - name: Publish the app
+        if: runner.os == 'Windows'
+        run: |
+          dotnet publish src/Clapper.App -c Release -r "$RID" --self-contained \
+            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none \
+            -p:Version="$VERSION" -o out/app
+          cp LICENSE out/app/
+
+      - name: Check that the published command line runs
+        if: matrix.run
+        run: out/cli/clapper --version | grep -F "$VERSION"
+
+      - name: Archive (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Compress-Archive out/cli/* "dist/clapper-$env:LABEL-$env:RID.zip"
+          Compress-Archive out/app/* "dist/clapper-app-$env:LABEL-$env:RID.zip"
+        shell: pwsh
+      - name: Archive (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: mkdir dist && tar -czf "dist/clapper-$LABEL-$RID.tar.gz" -C out/cli .
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.rid }}
+          path: dist/*
+          if-no-files-found: error
+
+  extension:
+    name: Package the VS Code extension
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Package
+        working-directory: tools/vscode-clapper-extension
+        run: |
+          mkdir -p ../../dist
+          npx --yes @vscode/vsce@4.1.1 package --out "../../dist/clapper-vscode-$LABEL.vsix"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-vscode
+          path: dist/*
+          if-no-files-found: error

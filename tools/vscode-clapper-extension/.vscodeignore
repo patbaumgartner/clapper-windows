@@ -1,0 +1,7 @@
+**
+!package.json
+!extension.js
+!lib/*.js
+!images/icon.png
+!README.md
+!LICENSE

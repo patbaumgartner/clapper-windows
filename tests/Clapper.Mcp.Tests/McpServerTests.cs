@@ -526,6 +526,57 @@ public class McpServerTests : IDisposable
         Assert.Contains("propose_chapter", names);
         Assert.Contains("log_event", names);
         Assert.Contains("flag_retake", names);
-        Assert.Equal(20, names.Count); // the full agent surface
+        Assert.Equal(24, names.Count); // docs/mcp-tools.md lists every one of them
+    }
+
+    private JsonNode CallTool(string name, JsonObject arguments) =>
+        Call("tools/call", new JsonObject { ["name"] = name, ["arguments"] = arguments })["result"]!;
+
+    [SkippableFact]
+    public void An_agent_can_import_a_video_and_look_at_a_frame()
+    {
+        Skip.If(ToolLocator.Find("ffmpeg") is null, "ffmpeg is not installed");
+        var video = Path.Combine(Directory.CreateTempSubdirectory("clapper-mcp-").FullName, "clip.mp4");
+        new ProcessRunner().Run(ToolLocator.Ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:d=2", video]);
+        var project = _store.CreateProject("Agent");
+
+        var imported = CallTool("import_video", new JsonObject { ["projectId"] = project.Id, ["videoPath"] = video });
+        Assert.False(imported["isError"]!.GetValue<bool>(), imported.ToJsonString());
+
+        var frame = CallTool("get_frame", new JsonObject { ["projectId"] = project.Id, ["time"] = "0.5" }); // agents do send numbers as text
+        var image = frame["content"]![1]!;
+        Assert.Equal("image/png", image["mimeType"]!.GetValue<string>());
+        Assert.Equal([0x89, (byte)'P', (byte)'N', (byte)'G'], Convert.FromBase64String(image["data"]!.GetValue<string>())[..4]);
+
+        var tooLate = CallTool("get_frame", new JsonObject { ["projectId"] = project.Id, ["time"] = 99 });
+        Assert.True(tooLate["isError"]!.GetValue<bool>());
+    }
+
+    [Theory]
+    [InlineData(0.8, 0.1, 0.5, 0.2)] // sticks out on the right
+    [InlineData(0.1, 0.1, 0, 0.2)]   // nothing to blur
+    [InlineData(100, 200, 640, 80)]  // pixels instead of fractions
+    public void A_region_outside_the_frame_is_refused_instead_of_blurring_the_wrong_place(double x, double y, double width, double height)
+    {
+        var (project, take) = SeedProjectWithTake();
+
+        var result = CallTool("propose_blur", new JsonObject
+        {
+            ["projectId"] = project.Id, ["takeId"] = take.Id, ["start"] = 1, ["end"] = 2,
+            ["x"] = x, ["y"] = y, ["width"] = width, ["height"] = height, ["reason"] = "key",
+        });
+
+        Assert.True(result["isError"]!.GetValue<bool>());
+        Assert.Contains("fractions from 0 to 1", result["content"]![0]!["text"]!.GetValue<string>());
+        Assert.Empty(_store.ListProposals(project.Id));
+    }
+
+    [Fact]
+    public void An_id_that_leaves_the_store_is_refused()
+    {
+        var result = CallTool("get_project", new JsonObject { ["projectId"] = "../../../etc" });
+
+        Assert.True(result["isError"]!.GetValue<bool>());
+        Assert.Contains("not a valid id", result["content"]![0]!["text"]!.GetValue<string>());
     }
 }

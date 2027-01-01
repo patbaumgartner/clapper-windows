@@ -1,247 +1,190 @@
-# Clapper.Shell.psm1
+# Clapper hook for Windows PowerShell 5.1 and PowerShell 7.
 #
-# PowerShell shell hook for Clapper: logs every command you run (with duration and
-# pass/fail) into a staging file that `clapper ingest` folds into the active take's
-# event log. Command text is secret-masked before it is written — the same shapes as
-# Clapper.Core's SecretMasker, mirrored here so nothing sensitive ever touches disk.
-#
-# Install (in your $PROFILE):
-#   Import-Module <path-to>/tools/shell/Clapper.Shell.psm1
-#
-# The hook is inert until you import the module, and it costs one Get-History scan
-# per prompt. Importing again is safe (the hook installs only once).
+# Import it from $PROFILE. After every command it appends one JSON line (start time, duration,
+# exit code) to the staging file that `clapper ingest` folds into a take. Secrets are masked
+# before anything is written.
 
-$script:ClapperState = @{
-    Installed             = $false
-    OriginalPromptText    = $null
-    OriginalPromptBlock   = $null
-    LastHistoryId         = $null
-    NativeCommandCache    = @{}
+Set-StrictMode -Off   # the user's strict mode must not break the hook on an unset $LASTEXITCODE
+
+$script:OnWindows = [Environment]::OSVersion.Platform -eq 'Win32NT'
+
+$script:Hook = @{
+    Installed      = $false
+    OriginalPrompt = $null
+    LastHistoryId  = $null
+
+    # What the last prompt saw, to tell a new outcome from a left-over one.
+    SeenSuccess    = $true
+    SeenExitCode   = $null
+    SeenError      = $null
 }
 
-function Get-ClapperStagingDirectory {
-    if ($env:CLAPPER_STAGING_DIR) {
-        return $env:CLAPPER_STAGING_DIR
-    }
+# Mirrors src/Clapper.Core/Logging/SecretMasker.cs: same patterns, same order. Change both together.
+$secretName = '[A-Za-z0-9_.\-]*(password|passwd|passphrase|pwd|secret|token|credential|api[_-]?key|access[_-]?key|account[_-]?key|private[_-]?key)s?(_[A-Za-z0-9_]+)?'
+$secretValue = '("([^"\\]|\\.)*"|''[^'']*''|[^\s;]+)'
 
-    if ($IsWindows -or $env:LOCALAPPDATA) {
-        $base = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { [Environment]::GetFolderPath('LocalApplicationData') }
-        return (Join-Path $base 'Clapper\staging')
-    }
+$knownToken = @(
+    'sk-[A-Za-z0-9_\-]{16,}'
+    '(sk|rk)_(live|test)_[A-Za-z0-9]{16,}'
+    'gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}'
+    'glpat-[A-Za-z0-9_\-]{20,}'
+    '(AKIA|ASIA)[0-9A-Z]{16}'
+    'AIza[0-9A-Za-z_\-]{35}'
+    'npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}'
+    'xox[abeoprs]-[A-Za-z0-9\-]{10,}|xapp-[A-Za-z0-9\-]{10,}'
+    'eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*'
+    '-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)'
+) -join '|'
 
-    return (Join-Path $HOME '.clapper/staging')
+function New-MaskRule([string]$Pattern, [string]$Replacement, [switch]$IgnoreCase) {
+    $options = [Text.RegularExpressions.RegexOptions]'ExplicitCapture, CultureInvariant'
+    if ($IgnoreCase) { $options = $options -bor [Text.RegularExpressions.RegexOptions]::IgnoreCase }
+    @{ Regex = [regex]::new($Pattern, $options); Replacement = $Replacement }
+}
+
+$script:MaskRules = @(
+    New-MaskRule $knownToken '[redacted]'
+    New-MaskRule '\b(?<scheme>Bearer|Basic)\s+[A-Za-z0-9._~+/\-]{8,}=*' '${scheme} [redacted]' -IgnoreCase
+    New-MaskRule '(?<prefix>[A-Za-z][A-Za-z0-9+.\-]*://[^:/\s@]*:)[^@\s]+(@[^@\s/]+)*@' '${prefix}[redacted]@'
+    New-MaskRule '(?<key>[?&](sig|signature|X-Amz-Signature|key|code)=)[^&\s"'']+' '${key}[redacted]' -IgnoreCase
+    New-MaskRule "(?<key>$secretName[""']?\s*[=:]\s*)(?!Bearer\b|Basic\b)$secretValue" '${key}[redacted]' -IgnoreCase
+    New-MaskRule "(?<key>(^|\s)--?$secretName\s+)(?!-)$secretValue" '${key}[redacted]' -IgnoreCase
+    New-MaskRule '(?<key>(^|\s)(-u|--user)[\s=]*["'']?[^:\s"'']+:)("[^"]*"|''[^'']*''|[^\s"'']+)' '${key}[redacted]'
+)
+
+function Protect-ClapperText([string]$Text) {
+    foreach ($rule in $script:MaskRules) {
+        $Text = $rule.Regex.Replace($Text, $rule.Replacement)
+    }
+    $Text
 }
 
 function Get-ClapperStagingPath {
-    Join-Path (Get-ClapperStagingDirectory) 'clapper-events.jsonl'
+    $directory = if ($env:CLAPPER_STAGING_DIR) { $env:CLAPPER_STAGING_DIR }
+    elseif ($script:OnWindows) { [IO.Path]::Combine([Environment]::GetFolderPath('LocalApplicationData'), 'Clapper', 'staging') }
+    else { [IO.Path]::Combine($HOME, '.clapper', 'staging') }
+
+    [IO.Path]::Combine($directory, 'clapper-events.jsonl')
 }
 
-# Masks secrets with the same shapes as Clapper.Core's SecretMasker. Fragments are
-# deliberately assembled from pieces in the tests so GitHub push protection stays happy.
-function Get-ClapperMaskedText {
-    param([AllowNull()][string]$Text)
+function Format-ClapperEvent($Entry, $ExitCode) {
+    $at = $Entry.StartExecutionTime.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", [Globalization.CultureInfo]::InvariantCulture)
+    $durationMs = [Math]::Max(0, [long]($Entry.EndExecutionTime - $Entry.StartExecutionTime).TotalMilliseconds)
+    $command = ConvertTo-Json -InputObject (Protect-ClapperText $Entry.CommandLine)
+    $exit = if ($null -eq $ExitCode) { 'null' } else { [string]$ExitCode }
 
-    if ([string]::IsNullOrEmpty($Text)) {
-        return $Text
-    }
-
-    $rules = @(
-        @{ Pattern = 'sk-[A-Za-z0-9_\-]{16,}';                    Replacement = '[redacted]' }
-        @{ Pattern = 'ghp_[A-Za-z0-9]{20,}';                      Replacement = '[redacted]' }
-        @{ Pattern = 'github_pat_[A-Za-z0-9_]{20,}';              Replacement = '[redacted]' }
-        @{ Pattern = 'gho_[A-Za-z0-9]{20,}';                      Replacement = '[redacted]' }
-        @{ Pattern = 'ghs_[A-Za-z0-9]{20,}';                      Replacement = '[redacted]' }
-        @{ Pattern = 'glpat-[A-Za-z0-9_\-]{20,}';                 Replacement = '[redacted]' }
-        @{ Pattern = 'AKIA[0-9A-Z]{16}';                          Replacement = '[redacted]' }
-        @{ Pattern = 'xox[baprs]-[A-Za-z0-9\-]{10,}';             Replacement = '[redacted]' }
-        @{ Pattern = 'Bearer\s+[A-Za-z0-9._~+/\-]+=*';            Replacement = 'Bearer [redacted]' }
-        @{ Pattern = '(?<key>\b(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key)\b\s*[=:]\s*)(?<value>\S+)'; Replacement = '${key}[redacted]' }
-        @{ Pattern = '(?<prefix>[A-Za-z][A-Za-z0-9+.\-]*://[^:/\s@]+:)(?<value>[^@\s]+)(?<suffix>@)'; Replacement = '${prefix}[redacted]${suffix}' }
-        @{ Pattern = '(?<prefix>\b(?:Password|Pwd)\s*=\s*)(?<value>[^;\s]+)'; Replacement = '${prefix}[redacted]' }
-    )
-
-    $result = $Text
-    foreach ($rule in $rules) {
-        $result = [regex]::Replace($result, $rule.Pattern, $rule.Replacement, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-    }
-
-    return $result
+    '{"at":"' + $at + '","kind":"command","command":' + $command + ',"durationMs":' + $durationMs + ',"exitCode":' + $exit + '}'
 }
 
-function Test-ClapperNativeCommand {
-    param([string]$CommandLine)
+function Add-ClapperLine([string]$Line) {
+    $path = Get-ClapperStagingPath
+    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes($Line + "`n")
 
-    if ([string]::IsNullOrWhiteSpace($CommandLine)) {
-        return $false
-    }
-
-    $firstToken = ($CommandLine.Trim() -split '\s+')[0]
-    if ($script:ClapperState.NativeCommandCache.ContainsKey($firstToken)) {
-        return $script:ClapperState.NativeCommandCache[$firstToken]
-    }
-
-    $isNative = $false
-    try {
-        $command = Get-Command -Name $firstToken -CommandType Application -ErrorAction SilentlyContinue
-        $isNative = $null -ne $command
-    }
-    catch {
-        $isNative = $false
-    }
-
-    $script:ClapperState.NativeCommandCache[$firstToken] = $isNative
-    return $isNative
-}
-
-function ConvertTo-ClapperEventLine {
-    param(
-        [Parameter(Mandatory)][string]$CommandLine,
-        [Parameter(Mandatory)][datetime]$At,
-        [Parameter(Mandatory)][long]$DurationMs,
-        [AllowNull()][int]$ExitCode
-    )
-
-    $masked = Get-ClapperMaskedText $CommandLine
-    $atJson = $At.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffzzz", [System.Globalization.CultureInfo]::InvariantCulture)
-    $commandJson = $masked | ConvertTo-Json -ErrorAction Stop
-    $exitJson = if ($null -ne $ExitCode) { $ExitCode.ToString() } else { 'null' }
-
-    return '{"at":' + $atJson + ',"kind":"command","command":' + $commandJson + ',"durationMs":' + $DurationMs.ToString() + ',"exitCode":' + $exitJson + '}'
-}
-
-function Write-ClapperStagingLine {
-    param([Parameter(Mandatory)][string]$Line)
-
-    $directory = Get-ClapperStagingDirectory
-    if (-not (Test-Path $directory)) {
-        New-Item -ItemType Directory -Path $directory -Force | Out-Null
-    }
-
-    # Open with FileShare.ReadWrite so several shells can append concurrently.
-    $stream = [System.IO.File]::Open((Get-ClapperStagingPath), [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
-    try {
-        $writer = [System.IO.StreamWriter]::new($stream, [System.Text.UTF8Encoding]::new($false))
+    # .NET's Append mode seeks and then writes, so two shells sharing the file could overwrite
+    # each other. Open it exclusively and retry while another shell has it.
+    for ($attempt = 1; ; $attempt++) {
         try {
-            $writer.WriteLine($Line)
+            $stream = [IO.File]::Open($path, 'Append', 'Write', 'None')
+            break
         }
-        finally {
-            $writer.Dispose()
+        catch [IO.IOException] {
+            if ($attempt -ge 50) { throw }
+            [Threading.Thread]::Sleep(5)
         }
     }
-    finally {
-        $stream.Dispose()
+    try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+}
+
+function Resolve-ClapperExitCode($Entry, [bool]$Succeeded, $LastExitCode) {
+    if ($Entry.ExecutionStatus -eq 'Stopped') { return $null }
+
+    # PowerShell stores a new object in $LASTEXITCODE each time a native program ends, even when
+    # the number is the same. The same object as at the last prompt means the value is stale.
+    $isFresh = -not [object]::ReferenceEquals($LastExitCode, $script:Hook.SeenExitCode)
+    $nativeFailed = $isFresh -and $LastExitCode -ne 0
+
+    if ($Succeeded -and $Entry.ExecutionStatus -ne 'Failed') {
+        # A program failed inside a function or before the last statement: the line as a whole
+        # has no clear outcome.
+        if ($nativeFailed) { return $null }
+        return 0
+    }
+    if ($nativeFailed) { return $LastExitCode }
+
+    # Lines such as `function f { }` leave $? alone, so a failure before them still shows.
+    $isNewError = -not [object]::ReferenceEquals($global:Error[0], $script:Hook.SeenError)
+    if (-not $script:Hook.SeenSuccess -and -not $isFresh -and -not $isNewError) { return $null }
+
+    # Windows PowerShell also sets $? to false when a successful program writes to a redirected stderr.
+    if ($isFresh -and $PSVersionTable.PSVersion.Major -lt 6) { return $null }
+    return 1
+}
+
+function Write-ClapperHistory([bool]$Succeeded, $LastExitCode) {
+    $latest = Get-History -Count 1
+    $latestId = if ($latest) { $latest.Id } else { 0 }
+    $previousId = $script:Hook.LastHistoryId
+    $script:Hook.LastHistoryId = $latestId
+
+    # The first prompt after installing only marks where to start.
+    if ($null -eq $previousId -or $latestId -le $previousId) { return }
+
+    foreach ($entry in Get-History -Count ([Math]::Min($latestId - $previousId, 1000))) {
+        if ($entry.Id -le $previousId) { continue }
+        # $? and $LASTEXITCODE describe the latest command only.
+        $exitCode = if ($entry.Id -eq $latestId) { Resolve-ClapperExitCode $entry $Succeeded $LastExitCode }
+        Add-ClapperLine (Format-ClapperEvent $entry $exitCode)
     }
 }
 
-function Write-ClapperHistoryEvents {
-    # Capture the previous command's outcome BEFORE anything else runs (calling
-    # Get-History itself would overwrite $? ).
-    $previousExitCode = $LASTEXITCODE
-    $previousSuccess = $?
+$script:ClapperPrompt = {
+    $succeeded = $?   # must stay the first statement: every other statement overwrites $?
+    $lastExitCode = $global:LASTEXITCODE
 
-    if (-not $script:ClapperState.Installed) {
-        return
+    if ($script:Hook.Installed) {
+        $errorCount = $global:Error.Count
+        try { Write-ClapperHistory $succeeded $lastExitCode } catch { $null = $_ }
+        while ($global:Error.Count -gt $errorCount) { $global:Error.RemoveAt(0) }
     }
 
-    $history = @(Get-History -ErrorAction SilentlyContinue)
-    if ($history.Count -eq 0) {
-        return
-    }
+    # Hand $? to the user's prompt the way the last command left it.
+    if ($succeeded) { $null = 1 } else { Write-Error '' -ErrorAction Ignore }
+    & $script:Hook.OriginalPrompt
 
-    $maxId = ($history | Measure-Object -Property Id -Maximum).Maximum
-
-    if ($null -eq $script:ClapperState.LastHistoryId) {
-        # First run: remember where we are; do not log the whole session history.
-        $script:ClapperState.LastHistoryId = $maxId
-        return
-    }
-
-    $newEntries = @($history | Where-Object { $_.Id -gt $script:ClapperState.LastHistoryId } | Sort-Object Id)
-    if ($newEntries.Count -eq 0) {
-        $script:ClapperState.LastHistoryId = $maxId
-        return
-    }
-
-    for ($i = 0; $i -lt $newEntries.Count; $i++) {
-        $entry = $newEntries[$i]
-        $isLast = ($i -eq $newEntries.Count - 1)
-
-        $durationMs = [long](($entry.EndExecutionTime - $entry.StartExecutionTime).TotalMilliseconds)
-        if ($durationMs -lt 0) { $durationMs = 0 }
-
-        # Only the most recent command's outcome is still attributable; older entries
-        # in the same batch get no exit code rather than a wrong one.
-        $exitCode = $null
-        if ($isLast) {
-            if (Test-ClapperNativeCommand $entry.CommandLine) {
-                $exitCode = $previousExitCode
-            }
-            else {
-                $exitCode = if ($previousSuccess) { 0 } else { 1 }
-            }
-        }
-
-        $line = ConvertTo-ClapperEventLine -CommandLine $entry.CommandLine -At $entry.EndExecutionTime -DurationMs $durationMs -ExitCode $exitCode
-        Write-ClapperStagingLine -Line $line
-    }
-
-    $script:ClapperState.LastHistoryId = $maxId
+    $script:Hook.SeenSuccess = $succeeded
+    $script:Hook.SeenExitCode = $global:LASTEXITCODE
+    $script:Hook.SeenError = $global:Error[0]
 }
 
 function Install-ClapperHook {
-    if ($script:ClapperState.Installed) {
-        Write-Information 'Clapper shell hook is already installed.' -InformationAction Continue
-        return
+    if ($script:Hook.Installed) { return }
+
+    # Still set when the last uninstall had to leave our prompt inside someone else's.
+    if ($null -eq $script:Hook.OriginalPrompt) {
+        $script:Hook.OriginalPrompt = ${function:global:prompt}
+        Set-Item Function:\global:prompt $script:ClapperPrompt
     }
-
-    # Preserve whatever prompt exists (including the built-in default look).
-    if (Test-Path Function:\global:prompt) {
-        $script:ClapperState.OriginalPromptText = ${function:global:prompt}
-        $script:ClapperState.OriginalPromptBlock = [scriptblock]::Create($script:ClapperState.OriginalPromptText)
-    }
-
-    $script:ClapperState.LastHistoryId = $null
-    $script:ClapperState.NativeCommandCache = @{}
-
-    Set-Item -Path Function:\global:prompt -Value {
-        Write-ClapperHistoryEvents
-        if ($null -ne (Get-Command -Name Get-ClapperOriginalPromptBlock -Module Clapper.Shell -ErrorAction SilentlyContinue)) {
-            $block = Get-ClapperOriginalPromptBlock
-            if ($null -ne $block) {
-                & $block
-                return
-            }
-        }
-        "PS $($executionContext.SessionState.Path.CurrentLocation)$('>' * ($nestedPromptLevel + 1)) "
-    }
-
-    $script:ClapperState.Installed = $true
-    Write-Information "Clapper shell hook installed. Commands are logged to $(Get-ClapperStagingPath) (secrets masked). Fold them in with: clapper ingest <project> --take <take>" -InformationAction Continue
-}
-
-function Get-ClapperOriginalPromptBlock {
-    return $script:ClapperState.OriginalPromptBlock
+    $script:Hook.LastHistoryId = $null
+    $script:Hook.SeenExitCode = $global:LASTEXITCODE
+    $script:Hook.SeenError = $global:Error[0]
+    $script:Hook.Installed = $true
+    Write-Information "Clapper logs commands to $(Get-ClapperStagingPath)" -InformationAction Continue
 }
 
 function Uninstall-ClapperHook {
-    if (-not $script:ClapperState.Installed) {
-        return
-    }
+    if (-not $script:Hook.Installed) { return }
 
-    if ($null -ne $script:ClapperState.OriginalPromptText) {
-        Set-Item -Path Function:\global:prompt -Value ([scriptblock]::Create($script:ClapperState.OriginalPromptText))
+    $script:Hook.Installed = $false
+    # If something wrapped our prompt later, leave it in place: ours now only passes through.
+    if ([object]::ReferenceEquals(${function:global:prompt}, $script:ClapperPrompt)) {
+        Set-Item Function:\global:prompt $script:Hook.OriginalPrompt
+        $script:Hook.OriginalPrompt = $null
     }
-    else {
-        Remove-Item -Path Function:\global:prompt -ErrorAction SilentlyContinue
-    }
-
-    $script:ClapperState.Installed = $false
-    Write-Information 'Clapper shell hook removed.' -InformationAction Continue
 }
 
-Export-ModuleMember -Function Install-ClapperHook, Uninstall-ClapperHook, Write-ClapperHistoryEvents,
-    Get-ClapperMaskedText, Get-ClapperStagingPath, Get-ClapperStagingDirectory, ConvertTo-ClapperEventLine,
-    Get-ClapperOriginalPromptBlock
+$MyInvocation.MyCommand.ScriptBlock.Module.OnRemove = { Uninstall-ClapperHook }
 
-# Auto-install on import: importing the module IS opting in.
+Export-ModuleMember -Function Install-ClapperHook, Uninstall-ClapperHook, Get-ClapperStagingPath
+
 Install-ClapperHook

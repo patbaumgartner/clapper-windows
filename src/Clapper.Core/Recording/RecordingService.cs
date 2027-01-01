@@ -35,11 +35,12 @@ public sealed record RecordingOutcome(
 /// finalize the chunks into video.mp4, probe the result and save the take metadata. The CLI and
 /// the desktop app both go through here, so a recording made from either surface is identical.
 /// </summary>
-public sealed class RecordingService
+public sealed class RecordingService : IDisposable
 {
     private readonly ProjectStore _store;
     private readonly ScreenRecorder _recorder;
     private readonly FfmpegExporter _exporter;
+    private ActivityLogger? _activity;
 
     public RecordingService(ProjectStore store, ScreenRecorder? recorder = null, FfmpegExporter? exporter = null)
     {
@@ -51,8 +52,8 @@ public sealed class RecordingService
     /// <summary>True while a recording is running.</summary>
     public bool IsRecording => _recorder.IsRecording;
 
-    /// <summary>The machine's DirectShow cameras and microphones.</summary>
-    public IReadOnlyList<DshowDevice> ListDevices() => _recorder.ListDevices();
+    /// <summary>The machine's cameras and microphones.</summary>
+    public IReadOnlyList<CaptureDevice> ListDevices() => _recorder.ListDevices();
 
     /// <summary>
     /// Creates the take, resolves any missing device names and starts the recorder.
@@ -70,18 +71,73 @@ public sealed class RecordingService
 
         var resolved = ResolveDevices(spec);
         var take = _store.CreateTake(project.Id, title);
-        var takeDirectory = _store.TakeDirectory(project.Id, take.Id);
 
-        if (!_recorder.Start(resolved, takeDirectory))
+        try
         {
-            throw new InvalidOperationException("The recorder could not start. Is ffmpeg installed and on PATH?");
+            _recorder.Start(resolved, _store.TakeDirectory(project.Id, take.Id));
+        }
+        catch
+        {
+            _store.DeleteTake(project.Id, take.Id); // nothing was recorded; do not leave an empty take behind
+            throw;
+        }
+
+        if (OperatingSystem.IsWindows() && resolved is { LogActivity: true, TestPattern: false })
+        {
+            _activity = new ActivityLogger(_store.OpenEventLog(project.Id, take.Id), take.StartedAt, resolved);
         }
 
         return take.Id;
     }
 
+    /// <summary>Logs something the user marked while recording, at this very moment.</summary>
+    public void Mark(string projectId, string takeId, string label, string? text)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var startedAt = _store.LoadTake(projectId, takeId)?.StartedAt ?? now;
+        _store.OpenEventLog(projectId, takeId).Append(new EventRecord
+        {
+            At = now,
+            T = Math.Round(Math.Max(0, (now - startedAt).TotalSeconds), 3),
+            Kind = EventKind.Marker,
+            Label = label,
+            Text = text,
+        });
+    }
+
+    /// <summary>
+    /// Takes whose recording never finished: the app or the PC went down in the middle.
+    /// Recently written ones are left alone, because another window may still be recording them.
+    /// </summary>
+    public static IReadOnlyList<TakeMeta> FindInterrupted(ProjectStore store, string projectId, TimeSpan? quietFor = null)
+    {
+        var quietSince = DateTime.UtcNow - (quietFor ?? TimeSpan.FromMinutes(1));
+        return store.ListTakes(projectId)
+            .Where(t => string.IsNullOrEmpty(t.VideoFile))
+            .Where(t =>
+            {
+                var chunks = ScreenRecorder.ListChunks(store.TakeDirectory(projectId, t.Id));
+                return chunks.Count > 0 && chunks.All(c => File.GetLastWriteTimeUtc(c) <= quietSince);
+            })
+            .ToList();
+    }
+
     /// <summary>Stops the recording gracefully (the current chunk is closed properly).</summary>
-    public void Stop(TimeSpan? timeout = null) => _recorder.Stop(timeout);
+    public void Stop(TimeSpan? timeout = null)
+    {
+        StopActivityLog();
+        _recorder.Stop(timeout);
+    }
+
+    private void StopActivityLog()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            _activity?.Dispose();
+        }
+
+        _activity = null;
+    }
 
     /// <summary>Hard-kills the recorder — the recovery path for a hung ffmpeg. Earlier chunks survive.</summary>
     public void Kill() => _recorder.KillRecording();
@@ -96,6 +152,7 @@ public sealed class RecordingService
     /// </summary>
     public RecordingOutcome Finish(string projectId, string takeId)
     {
+        StopActivityLog();
         var take = _store.LoadTake(projectId, takeId);
         if (take is null)
         {
@@ -122,24 +179,33 @@ public sealed class RecordingService
             return RecordingOutcome.Fail(takeId, $"The recording was finalized but could not be probed: {ex.Message}");
         }
 
-        take.VideoFile = "video.mp4";
-        take.DurationSeconds = source.DurationSeconds ?? 0;
-        take.SourceWidth = source.Width;
-        take.SourceHeight = source.Height;
-        take.HasAudio = source.HasAudio;
+        take.ApplyVideo("video.mp4", source);
         take.Status = TakeStatus.Recorded;
 
-        // camera.mp4 exists only when a camera was recorded; adopt it if the recorder left one.
+        // A camera that failed half way costs the bubble, not the take.
         var cameraPath = Path.Combine(takeDirectory, "camera.mp4");
-        if (File.Exists(cameraPath))
+        if (ScreenRecorder.ListChunks(takeDirectory, "camera").Count > 0
+            && _recorder.Finalize(takeDirectory, cameraPath, "camera").Success)
         {
             take.CameraFile = "camera.mp4";
         }
 
         _store.SaveTake(projectId, take);
 
+        // The capture ended at a known moment and has a known length, so its start is known too.
+        if (_recorder.StoppedAt is { } stoppedAt && take.DurationSeconds > 0)
+        {
+            _store.AlignStart(projectId, take, stoppedAt - TimeSpan.FromSeconds(take.DurationSeconds));
+        }
+
         return new RecordingOutcome(true, takeId, videoPath, source.DurationSeconds ?? 0,
             source.Width, source.Height, source.HasAudio, take.CameraFile is not null ? cameraPath : null, null);
+    }
+
+    public void Dispose()
+    {
+        StopActivityLog();
+        _recorder.Dispose();
     }
 
     /// <summary>Fills in missing mic/camera device names with the first device of each kind.</summary>
@@ -158,10 +224,10 @@ public sealed class RecordingService
             cameraDevice = FirstDevice(_recorder.ListDevices(), isVideo: true, "camera");
         }
 
-        return spec with { MicDevice = micDevice, CameraDevice = cameraDevice };
+        return _recorder.ChooseMethod(spec with { MicDevice = micDevice, CameraDevice = cameraDevice });
     }
 
-    private static string FirstDevice(IReadOnlyList<DshowDevice> devices, bool isVideo, string what)
+    private static string FirstDevice(IReadOnlyList<CaptureDevice> devices, bool isVideo, string what)
     {
         foreach (var device in devices)
         {

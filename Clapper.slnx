@@ -6,6 +6,7 @@
     <Project Path="src/Clapper.Mcp/Clapper.Mcp.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Clapper.App.Tests/Clapper.App.Tests.csproj" />
     <Project Path="tests/Clapper.Cli.Tests/Clapper.Cli.Tests.csproj" />
     <Project Path="tests/Clapper.Core.Tests/Clapper.Core.Tests.csproj" />
     <Project Path="tests/Clapper.Mcp.Tests/Clapper.Mcp.Tests.csproj" />

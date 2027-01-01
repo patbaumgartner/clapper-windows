@@ -1,0 +1,78 @@
+name: Test
+
+# Called by CI and by releases, so both are held to the same checks.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  dotnet:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install ffmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg --no-progress -y
+      - name: Install ffmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg zsh
+      - name: Install ffmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg-full && echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
+
+      # Without ffmpeg the rendering tests would be skipped and the build would be green for nothing.
+      - name: Check ffmpeg
+        run: ffmpeg -version
+        shell: bash
+
+      - name: Build (warnings are errors)
+        run: dotnet build Clapper.slnx -c Release
+
+      - name: Test
+        run: dotnet test Clapper.slnx -c Release --no-build --logger "trx"
+
+      - name: Test the shell hooks (bash, zsh)
+        if: runner.os != 'Windows'
+        run: |
+          bash tools/shell/tests/test-bash.sh /bin/bash
+          bash tools/shell/tests/test-zsh.sh
+      - name: Test the shell hook (PowerShell 7)
+        if: runner.os == 'Windows'
+        run: ./tools/shell/tests/test-powershell.ps1
+        shell: pwsh
+      - name: Test the shell hook (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        run: ./tools/shell/tests/test-powershell.ps1
+        shell: powershell
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-${{ matrix.os }}
+          path: '**/TestResults/*.trx'
+          if-no-files-found: ignore
+
+  extension:
+    name: Test the VS Code extension
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: npm test
+        working-directory: tools/vscode-clapper-extension

@@ -2,7 +2,7 @@ using System.Windows;
 
 namespace Clapper.App;
 
-/// <summary>The Clapper desktop application: record, review, export — all local.</summary>
+/// <summary>The Clapper desktop application: record, review, export, all on this PC.</summary>
 public partial class App : Application
 {
     protected override void OnStartup(StartupEventArgs e)
@@ -13,9 +13,13 @@ public partial class App : Application
         DispatcherUnhandledException += (_, args) =>
         {
             MessageBox.Show(
-                $"Clapper ran into a problem:\n\n{args.Exception.Message}\n\nYour projects are safe — everything is plain files on disk.",
+                $"Clapper ran into a problem:\n\n{args.Exception.Message}\n\nYour projects are safe. Everything is plain files on disk.",
                 "Clapper", MessageBoxButton.OK, MessageBoxImage.Warning);
             args.Handled = true;
         };
+
+        ThemeManager.Start(this);
+        MainWindow = new MainWindow();
+        MainWindow.Show();
     }
 }

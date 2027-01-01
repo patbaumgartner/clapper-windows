@@ -2,6 +2,7 @@ using Clapper.Core.Domain;
 using Clapper.Core.Editing;
 using Clapper.Core.Export;
 using Clapper.Core.Runtime;
+using Clapper.Core.Stats;
 using Clapper.Core.Storage;
 
 namespace Clapper.Cli;
@@ -44,11 +45,7 @@ public static class DemoProject
         WriteTranscript(store, project, take);
         WriteEvents(store, project, take);
 
-        // Rough cut: the engine reads transcript + event log and proposes edits.
-        var transcript = store.LoadTranscript(project.Id, take.Id)!;
-        var events = store.LoadEvents(project.Id, take.Id);
-        var proposals = RoughCutEngine.Propose(take.Id, transcript, events, take.DurationSeconds);
-        store.ReplaceProposals(project.Id, take.Id, proposals);
+        var proposals = RoughCutEngine.Run(store, project.Id, take);
 
         stdout.WriteLine($"Rough cut proposed {proposals.Count} edits:");
         foreach (var proposal in proposals)
@@ -62,24 +59,16 @@ public static class DemoProject
             store.SetProposalStatus(project.Id, proposal.Id, EditStatus.Accepted);
         }
 
-        var saved = proposals.Where(p => p.Kind == EditKind.Cut).Sum(p => p.End - p.Start)
-            + proposals.Where(p => p.Kind == EditKind.SpeedUp && p.Speed is > 1)
-                .Sum(p => (p.End - p.Start) * (1 - 1 / p.Speed!.Value));
-
-        // Compile the accepted plan and render it.
-        var plan = TimelineCompiler.Compile(take.Id, take.DurationSeconds, store.LoadPlan(project.Id));
         var exportPath = Path.Combine(store.ExportsDirectory(project.Id), "demo-rough-cut.mp4");
-        var result = exporter.Export(videoPath, plan, ExportProfile.YouTube, exportPath, source);
+        var result = new ExportService(exporter).Export(
+            store, project.Id, take.Id, ExportProfile.YouTube, exportPath, new ExportOptions { Captions = CaptionMode.Srt });
         if (!result.Success)
         {
-            throw new InvalidOperationException($"Export failed (exit {result.ExitCode}): {result.StdErr}");
+            throw new InvalidOperationException(result.Error);
         }
 
-        take.Status = TakeStatus.Exported;
-        store.SaveTake(project.Id, take);
-
-        var outputDuration = plan.Sum(s => s.OutputDuration);
-        stdout.WriteLine($"Accepted {proposals.Count} edits — the {take.DurationSeconds:0}s take became {outputDuration:0.0}s ({saved:0.0}s saved).");
+        var saved = ProjectStats.SavedSeconds(proposals);
+        stdout.WriteLine($"Accepted {proposals.Count} edits — the {take.DurationSeconds:0}s take became {result.OutputDurationSeconds:0.0}s ({saved:0.0}s saved).");
 
         return new Result(project.Id, take.Id, proposals.Count, Math.Round(saved, 1), exportPath);
     }

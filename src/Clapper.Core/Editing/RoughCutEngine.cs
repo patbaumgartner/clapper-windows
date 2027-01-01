@@ -1,5 +1,6 @@
 using System.Text;
 using Clapper.Core.Domain;
+using Clapper.Core.Storage;
 
 namespace Clapper.Core.Editing;
 
@@ -49,6 +50,12 @@ public sealed class RoughCutOptions
     /// <summary>Minimum length for any proposed cut; shorter leftovers are dropped.</summary>
     public double MinCutSeconds { get; init; } = 0.15;
 
+    /// <summary>Propose zooms onto the places that were clicked, when the recording logged them.</summary>
+    public bool ZoomOnClicks { get; init; } = true;
+
+    /// <summary>Share of the frame a click zoom shows; 0.5 means twice as large.</summary>
+    public double ClickZoomSize { get; init; } = 0.5;
+
     public static RoughCutOptions Default { get; } = new();
 }
 
@@ -58,6 +65,17 @@ public sealed class RoughCutOptions
 /// </summary>
 public static class RoughCutEngine
 {
+    /// <summary>
+    /// Runs the rough cut for a stored take and saves the proposals; returns them as saved. Without a
+    /// transcript only the event log speaks: chapters, flagged retakes, build speed-ups, click zooms.
+    /// </summary>
+    public static IReadOnlyList<EditProposal> Run(ProjectStore store, string projectId, TakeMeta take)
+    {
+        var transcript = store.LoadTranscript(projectId, take.Id) ?? new Transcript();
+        var events = store.LoadEvents(projectId, take.Id);
+        return store.ReplaceProposals(projectId, take.Id, Propose(take.Id, transcript, events, take.DurationSeconds));
+    }
+
     /// <summary>
     /// Proposes cuts, speed-ups and chapter hints for one take.
     /// </summary>
@@ -97,16 +115,75 @@ public static class RoughCutEngine
 
         var resolved = Resolve(candidates, takeDuration, opts);
 
-        // Chapters come from marker events the user (or an agent) dropped while recording:
-        // they never overlap and never need the cut-resolution above, so they are appended.
+        // Zooms and chapters work on top of cuts and speed-ups rather than competing with them for
+        // time, so they skip the overlap resolution above.
+        var zooms = opts.ZoomOnClicks ? ClickZooms(events, resolved, takeDuration, opts) : [];
         var chapters = ChapterProposals(events, takeDuration);
-        var all = resolved.Select(p => p with { TakeId = takeId }).ToList();
-        for (var i = 0; i < chapters.Count; i++)
+
+        return resolved
+            .Concat(zooms)
+            .Concat(chapters)
+            .Select((proposal, index) => proposal with { Id = $"rc-{index + 1:000}", TakeId = takeId })
+            .ToList();
+    }
+
+    /// <summary>
+    /// Groups clicks that are close in time and place into one calm camera move each. A click that is
+    /// cut away or happens during a sped-up build gets none.
+    /// </summary>
+    private static List<EditProposal> ClickZooms(
+        IReadOnlyList<EventRecord> events, IReadOnlyList<EditProposal> edits, double takeDuration, RoughCutOptions opts)
+    {
+        const double sameSpot = 0.2;
+        const double sameMoment = 3.0;
+        const double leadIn = 0.6;
+        const double linger = 2.0;
+        const double shortestZoom = 1.5;
+
+        var groups = new List<List<EventRecord>>();
+        foreach (var click in events.Where(e => e is { Kind: EventKind.Click, X: not null, Y: not null }).OrderBy(e => e.T))
         {
-            all.Add(chapters[i] with { Id = $"rc-{resolved.Count + i + 1:000}", TakeId = takeId });
+            if (edits.Any(e => click.T >= e.Start && click.T < e.End))
+            {
+                continue;
+            }
+
+            var last = groups.LastOrDefault()?[^1];
+            if (last is not null
+                && click.T - last.T <= sameMoment
+                && Math.Abs(click.X!.Value - last.X!.Value) <= sameSpot
+                && Math.Abs(click.Y!.Value - last.Y!.Value) <= sameSpot)
+            {
+                groups[^1].Add(click);
+            }
+            else
+            {
+                groups.Add([click]);
+            }
         }
 
-        return all;
+        var zooms = new List<EditProposal>();
+        foreach (var group in groups)
+        {
+            var start = Math.Max(group[0].T - leadIn, zooms.LastOrDefault()?.End ?? 0);
+            var end = Math.Min(group[^1].T + linger, takeDuration);
+            if (end - start < shortestZoom)
+            {
+                continue;
+            }
+
+            var size = Math.Clamp(opts.ClickZoomSize, 0.1, 1);
+            var proposal = NewProposal(EditKind.Zoom, start, end,
+                group.Count == 1 ? "zoom onto the click" : $"zoom onto {group.Count} clicks in the same place", "rough-cut");
+            proposal.Region = new EditRegion(
+                Math.Round(Math.Clamp(group.Average(c => c.X!.Value) - size / 2, 0, 1 - size), 4),
+                Math.Round(Math.Clamp(group.Average(c => c.Y!.Value) - size / 2, 0, 1 - size), 4),
+                size,
+                size);
+            zooms.Add(proposal);
+        }
+
+        return zooms;
     }
 
     /// <summary>
@@ -347,9 +424,7 @@ public static class RoughCutEngine
             return;
         }
 
-        var sentences = transcript.Segments.Count > 0
-            ? transcript.Segments
-            : SplitIntoSentences(transcript.Words);
+        var sentences = Sentences(transcript);
 
         var repeat = Math.Max(2, opts.RetakeRepeatWords);
         for (var i = 1; i < sentences.Count; i++)
@@ -366,11 +441,12 @@ public static class RoughCutEngine
             var sharedPrefix = currentTokens.Take(repeat)
                 .SequenceEqual(previousTokens.Take(repeat), StringComparer.OrdinalIgnoreCase);
 
-            // Pattern 1 — the do-over: the retry starts the way the failed attempt started.
-            // A failed attempt usually ends mid-sentence (no terminal punctuation) and is shorter.
-            if (sharedPrefix
-                && currentTokens.Count > previousTokens.Count
-                && !previous.Text.TrimEnd().EndsWithAnyOf('.', '!', '?'))
+            // Pattern 1 — the do-over: the retry starts the way the failed attempt started, and goes
+            // further. The attempt breaks off mid-sentence. Whisper likes to end it with a period
+            // anyway; then the retry has to repeat all of it to count.
+            var breaksOff = !previous.Text.TrimEnd().EndsWithAnyOf('.', '!', '?')
+                || currentTokens.Take(previousTokens.Count).SequenceEqual(previousTokens, StringComparer.OrdinalIgnoreCase);
+            if (sharedPrefix && currentTokens.Count > previousTokens.Count && breaksOff)
             {
                 if (previous.End - previous.Start >= 0.2)
                 {
@@ -481,12 +557,6 @@ public static class RoughCutEngine
             kept.Add(candidate with { Start = start, End = end });
         }
 
-        // Re-id deterministically so tests and reviews see stable names.
-        for (var i = 0; i < kept.Count; i++)
-        {
-            kept[i] = kept[i] with { Id = $"rc-{i + 1:000}" };
-        }
-
         return kept;
     }
 
@@ -533,6 +603,30 @@ public static class RoughCutEngine
             .Select(Normalize)
             .Where(t => t.Length > 0)
             .ToList();
+
+    /// <summary>
+    /// The sentences of the take. Whisper's segments follow the breath, not the grammar: one can hold
+    /// a failed attempt and its retry, so each is split again where its words end a sentence.
+    /// </summary>
+    private static List<TranscriptSegment> Sentences(Transcript transcript)
+    {
+        if (transcript.Segments.Count == 0)
+        {
+            return [.. SplitIntoSentences(transcript.Words)];
+        }
+
+        var sentences = new List<TranscriptSegment>();
+        foreach (var segment in transcript.Segments)
+        {
+            var words = transcript.Words
+                .Where(w => (w.Start + w.End) / 2 is var middle && middle >= segment.Start && middle < segment.End)
+                .ToList();
+            var parts = SplitIntoSentences(words);
+            sentences.AddRange(parts.Count > 1 ? parts : [segment]);
+        }
+
+        return sentences;
+    }
 
     private static IReadOnlyList<TranscriptSegment> SplitIntoSentences(IReadOnlyList<TranscriptWord> words)
     {

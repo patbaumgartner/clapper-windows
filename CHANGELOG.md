@@ -6,6 +6,49 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
+### Added
+
+- **A new desktop app.** A player shows the take the way the finished video will look, with cuts, speed-ups, zooms, titles and your camera. Below it a
+  timeline with one color per kind of edit, beside it suggestions you accept or keep as is. Add your own edits, drop videos into the window, watch an
+  agent's suggestions arrive. Light and dark, following Windows.
+- **A small recording control** that stays on top and is left out of the video: chapters, slips, stop, each with a shortcut.
+- **Full frame rate on large screens.** The graphics card records and encodes; a 3840 × 2400 screen went from about 6 to 30 frames per second.
+- **Captions** as SRT or VTT, or in the picture, in step with the edits.
+- **Your camera** as a round bubble in a corner, cut together with the screen.
+- **Smooth zooms**, and suggestions for them where you click, if you switch that on.
+- **Cleaner sound** (`--clean-voice`), a **soft background** for vertical videos, a **logo** and **GIF** export.
+- **The front window and key counts** are logged while recording on Windows. Never which keys.
+- **Shell hooks for bash and zsh**, for WSL and Git Bash too, and a **VS Code extension** that logs file and line. Their events join a recording by themselves.
+- **Recovery** of recordings that were interrupted, at the next start or with `clapper recover`.
+- Command line: `doctor`, `devices`, `captions`, `recover`, `delete`, `accept --all` and several ids at once, `--monitor`, export progress and Ctrl+C.
+- Agents: `get_frame` returns the image; new `create_project`, `import_video`, `transcribe` and `get_captions` (24 tools).
+- Recording on Linux with X11. Downloads for Windows and Linux on ARM64 and for Intel Macs, with checksums and attestations.
+- A **snapshot** release that is rebuilt with every change on `main`.
+- A new icon.
+
+### Changed
+
+- Only the main monitor is recorded unless you choose otherwise; `--monitor all` brings back the old behavior.
+- `accept` prints one line per edit. Unknown option values are errors.
+- Whisper detects the language unless you pass `--language`, and the largest installed model is used unless you pass `--model`.
+- A command line can also find ffmpeg in the usual install folders. `CLAPPER_FFMPEG`, `CLAPPER_FFPROBE` and `CLAPPER_WHISPER` name others.
+
+### Fixed
+
+- **Titles made every export on Windows fail.** So did hiding an area lower than about 40 pixels.
+- **When two areas were hidden at the same time, only the first one was.** Hidden areas are now replaced by a few averaged colors.
+- **Secrets that were not masked:** `GITHUB_TOKEN=…`, `--password …`, `curl -u …`, quoted values with spaces, and many vendors' tokens.
+- **The PowerShell hook never logged anything usable:** its lines were not valid JSON, and it logged the end of a command as its start and every failed cmdlet as a success.
+- The rough cut of a second take overwrote the suggestions of the first, accepted ones included.
+- A take was lost when you selected another project before pressing Stop. The timer in the app stood still, and takes over a minute showed the wrong length.
+- `--language` was not passed on to whisper, pauses inside a sentence were not found, and pause cuts could clip the last word.
+- Several hundred cuts exceeded the command line limit of Windows. Cutting everything exported the whole take.
+- Microphones and cameras with umlauts in their names could not be used.
+- ffmpeg could swallow requests to the MCP server. Ids from agents could point outside the project folder.
+- Every export had a chapter named "Start", even without chapters. Chapter titles with `=`, `;` or `#` were cut off.
+
 ## [0.2.0] - 2026-12-30
 
 ### Added
@@ -69,6 +112,7 @@ All notable changes to this project are documented here. The format follows
 - The Windows desktop app (WPF capture + review UI) is in active development; see the
   [README status table](README.md#what-works-today) and [ADR-0012](docs/adr/0012-screen-capture-approach.md).
 
-[Unreleased]: https://github.com/patbaumgartner/clapper-windows/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/patbaumgartner/clapper-windows/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/patbaumgartner/clapper-windows/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/patbaumgartner/clapper-windows/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/patbaumgartner/clapper-windows/releases/tag/v0.1.0

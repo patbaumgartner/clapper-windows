@@ -1,0 +1,242 @@
+using System.IO;
+using Clapper.App.ViewModels;
+using Clapper.Core.Domain;
+using Clapper.Core.Export;
+using Clapper.Core.Recording;
+using Clapper.Core.Storage;
+using Xunit;
+
+namespace Clapper.App.Tests;
+
+/// <summary>Drives the app without a window: real store, real ffmpeg, a synthetic picture instead of the screen.</summary>
+public sealed class MainViewModelTests : IDisposable
+{
+    private static readonly RecordingSpec TestPattern = new() { TestPattern = true, RecordMic = true, Width = 640, Height = 360 };
+
+    private readonly string _root = Directory.CreateTempSubdirectory("clapper-app-").FullName;
+    private readonly FakeShell _shell = new();
+    private readonly ProjectStore _store;
+    private readonly MainViewModel _main;
+
+    public MainViewModelTests()
+    {
+        Environment.SetEnvironmentVariable("CLAPPER_STAGING_DIR", _root);
+        _store = new ProjectStore(Path.Combine(_root, "store"));
+        _main = new MainViewModel(_shell, _store, Path.Combine(_root, "settings.json"));
+    }
+
+    public void Dispose()
+    {
+        _main.Dispose();
+        Environment.SetEnvironmentVariable("CLAPPER_STAGING_DIR", null);
+        Directory.Delete(_root, recursive: true);
+    }
+
+    private void CreateProject(string name)
+    {
+        _main.NewProjectName = name;
+        _main.CreateProjectCommand.Execute(null);
+    }
+
+    private async Task RecordAsync(double seconds)
+    {
+        await _main.Recording.StartAsync(TestPattern);
+        Assert.True(_main.Recording.IsRecording, _main.Notice);
+        await Task.Delay(TimeSpan.FromSeconds(seconds));
+    }
+
+    [Fact]
+    public async Task A_recording_goes_to_the_project_it_was_started_in()
+    {
+        CreateProject("Other");
+        CreateProject("Mine");
+        var mine = _main.SelectedProject!;
+        await RecordAsync(3);
+
+        _main.SelectedProject = _main.Projects.Single(p => p.Name == "Other"); // clicked away in the middle
+        await _main.Recording.StopAsync();
+
+        Assert.Equal(mine.Id, _main.SelectedProject!.Id);
+        var take = Assert.Single(_store.ListTakes(mine.Id));
+        Assert.Equal("video.mp4", take.VideoFile);
+        Assert.True(take.DurationSeconds > 2);
+        Assert.Equal(take.Id, _main.SelectedTake!.Id);
+    }
+
+    [Fact]
+    public async Task Marks_made_while_recording_become_suggestions_at_the_right_moment()
+    {
+        CreateProject("Marks");
+        await RecordAsync(1.5);
+        _main.Recording.ChapterCommand.Execute(null);
+        _main.Recording.RetakeCommand.Execute(null);
+        Assert.True(_main.Recording.IsRetake);
+        await Task.Delay(1500);
+        _main.Recording.RetakeCommand.Execute(null);
+        await Task.Delay(500);
+        await _main.Recording.StopAsync();
+
+        await _main.Review.FindEditsAsync();
+
+        var cut = Assert.Single(_main.Review.Items, i => i.Kind == EditKind.Cut);
+        Assert.Equal(1.5, cut.Proposal.End - cut.Proposal.Start, 0.4);
+        Assert.Equal("Chapter 1", Assert.Single(_main.Review.Items, i => i.Kind == EditKind.Chapter).Text);
+        Assert.Equal(2, _main.Review.WaitingCount);
+    }
+
+    [Fact]
+    public async Task A_recording_that_ends_on_its_own_is_saved_and_explained()
+    {
+        CreateProject("Ends");
+        await _main.Recording.StartAsync(TestPattern with { MaxDurationSeconds = 2 });
+
+        for (var i = 0; i < 40 && (_main.Recording.IsRecording || _main.IsBusy || _main.Notice is null); i++)
+        {
+            await Task.Delay(250);
+            _main.Recording.Tick();
+        }
+
+        Assert.Contains("stopped on its own", _main.Notice);
+        Assert.True(_main.HasVideo);
+    }
+
+    [Fact]
+    public async Task Verdicts_change_the_length_of_the_video_and_can_be_undone()
+    {
+        CreateProject("Verdicts");
+        await RecordAsync(3);
+        await _main.Recording.StopAsync();
+        var full = _main.Review.OutputDuration;
+
+        _main.Review.Add(EditKind.Cut, 1, 2, null, null);
+        Assert.Equal(full - 1, _main.Review.OutputDuration, 0.01);
+
+        _main.Review.UndoCommand.Execute(_main.Review.Items[0]);
+        Assert.Equal(full, _main.Review.OutputDuration, 0.01);
+
+        _main.Review.AcceptAllCommand.Execute(null);
+        Assert.Equal(full - 1, _main.Review.OutputDuration, 0.01);
+        Assert.False(_main.Review.HasWaiting);
+    }
+
+    [Fact]
+    public async Task Export_reports_progress_and_offers_the_folder()
+    {
+        CreateProject("Export");
+        await RecordAsync(2);
+        await _main.Recording.StopAsync();
+        _main.Export.Profiles.Single(p => p.Profile == ExportProfile.X).IsSelected = true;
+
+        await _main.Export.ExportAsync();
+        Assert.Equal("2 videos are ready.", _main.Notice);
+        Assert.True(_main.HasProgress);
+
+        _main.NoticeActionCommand.Execute(null);
+        Assert.True(File.Exists(_shell.Shown));
+        Assert.Equal(TakeStatus.Exported, _main.SelectedTake!.Status);
+    }
+
+    [Fact]
+    public async Task What_an_agent_changes_on_disk_shows_up()
+    {
+        CreateProject("Agent");
+        await RecordAsync(2);
+        await _main.Recording.StopAsync();
+
+        _store.SaveProposal(_main.SelectedProject!.Id, new EditProposal
+        {
+            Id = "agent-1", TakeId = _main.SelectedTake!.Id, Kind = EditKind.Zoom, Start = 0.5, End = 1.5,
+            Region = new EditRegion(0, 0, 0.5, 0.5), Reason = "look here",
+        });
+        _main.RefreshFromDisk();
+
+        Assert.Equal("Look here", Assert.Single(_main.Review.Items).Reason);
+    }
+
+    [Fact]
+    public async Task A_file_that_is_no_video_leaves_a_message_and_no_take()
+    {
+        CreateProject("Import");
+        var notes = Path.Combine(_root, "notes.txt");
+        await File.WriteAllTextAsync(notes, "not a video");
+
+        await _main.ImportAsync(notes);
+
+        Assert.True(_main.HasNotice);
+        Assert.Empty(_main.Takes);
+    }
+
+    [Fact]
+    public void Deleting_asks_first()
+    {
+        CreateProject("Keep me");
+        _shell.Answer = false;
+        _main.DeleteProjectCommand.Execute(null);
+        Assert.Single(_main.Projects);
+
+        _shell.Answer = true;
+        _main.DeleteProjectCommand.Execute(null);
+        Assert.Empty(_main.Projects);
+        Assert.False(_main.HasProjects);
+    }
+
+    [Fact]
+    public void A_new_edit_stays_inside_the_take_and_needs_what_it_needs()
+    {
+        var edit = _main.Review.NewEdit;
+        edit.Open(playhead: 9, takeDuration: 10);
+        Assert.Equal((9, 10), (edit.Start, edit.End));
+
+        edit.EndHere(4);
+        Assert.Equal((1, 4), (edit.Start, edit.End));
+
+        edit.Choice = edit.Choices.Single(c => c.Kind == EditKind.Title);
+        Assert.False(edit.CanAdd);
+        edit.Text = "Hello";
+        Assert.True(edit.CanAdd);
+        Assert.False(edit.ShowsRegion);
+
+        edit.Choice = edit.Choices.Single(c => c.Kind == EditKind.Blur);
+        Assert.True(edit.ShowsRegion);
+    }
+
+    [Theory]
+    [InlineData(7, "0:07", "7 s")]
+    [InlineData(90, "1:30", "1 min 30 s")]
+    [InlineData(3723, "1:02:03", "1 h 2 min")]
+    public void Times_read_the_way_people_say_them(double seconds, string clock, string length)
+    {
+        Assert.Equal(clock, Format.Clock(seconds));
+        Assert.Equal(length, Format.Length(seconds));
+    }
+
+    [Fact]
+    public void Damaged_settings_do_not_stop_the_app()
+    {
+        var path = Path.Combine(_root, "broken.json");
+        File.WriteAllText(path, "{ \"Display\": ");
+
+        Assert.Equal(new AppSettings(), AppSettings.Load(path));
+    }
+
+    private sealed class FakeShell : IShell
+    {
+        public bool Answer { get; set; } = true;
+
+        public string? Shown { get; private set; }
+
+        public bool Confirm(string question, string details, string action) => Answer;
+
+        public string? PickVideo() => null;
+
+        public string? PickImage() => null;
+
+        public void ShowInFolder(string path) => Shown = path;
+
+        public void CopyText(string text)
+        {
+        }
+
+        public void OnUi(Action action) => action();
+    }
+}

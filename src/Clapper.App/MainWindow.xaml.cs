@@ -1,48 +1,243 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Clapper.App.ViewModels;
+using Clapper.App.Views;
 using Microsoft.Win32;
 
 namespace Clapper.App;
 
 /// <summary>
-/// The one and only window: projects and takes on the left, record / review / export on the
-/// right, status at the bottom. All behavior lives in <see cref="MainViewModel"/>; this file only
-/// hosts the file dialog (UI concern) and disposes the view model on close.
+/// The one window. Behavior lives in the view models; this file does what only a window can:
+/// dialogs, keyboard, drag and drop, and stepping aside while a recording runs.
 /// </summary>
-public partial class MainWindow : Window, IDisposable
+public partial class MainWindow : Window, IShell, IDisposable
 {
-    private readonly MainViewModel _viewModel = new();
+    private readonly MainViewModel _main;
+    private readonly DispatcherTimer _clock;
+    private FileSystemWatcher? _watcher;
+    private DispatcherTimer? _reload;
+    private RecordingPill? _pill;
 
     public MainWindow()
     {
         InitializeComponent();
-        DataContext = _viewModel;
+        _main = new MainViewModel(this);
+        DataContext = _main;
+
+        _clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _clock.Tick += (_, _) => _main.Recording.Tick();
+        _main.Recording.StateChanged += (_, _) => FollowRecording();
+
+        SourceInitialized += (_, _) => ThemeManager.StyleTitleBar(this);
+        Loaded += async (_, _) =>
+        {
+            await _main.StartAsync();
+            WatchStore();
+            if (!_main.HasProjects)
+            {
+                FirstProjectBox.Focus();
+            }
+        };
     }
 
-    private void ImportVideo_Click(object sender, RoutedEventArgs e)
+    // ---------------------------------------------------------------- recording
+
+    private void FollowRecording()
     {
-        var dialog = new OpenFileDialog
+        if (_main.Recording.IsRecording)
         {
-            Title = "Import a video as a new take",
-            Filter = "Video files|*.mp4;*.mov;*.mkv;*.avi;*.webm|All files|*.*",
-            CheckFileExists = true,
+            _clock.Start();
+            _pill = new RecordingPill { DataContext = _main.Recording };
+            _pill.Show();
+            WindowState = WindowState.Minimized;
+            return;
+        }
+
+        _clock.Stop();
+        _pill?.Close();
+        _pill = null;
+        WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    private void OpenRecord_Click(object sender, RoutedEventArgs e)
+    {
+        _main.Export.IsOpen = false;
+        _main.Recording.IsOpen = true;
+        TakeTitleBox.Focus();
+    }
+
+    private void OpenExport_Click(object sender, RoutedEventArgs e)
+    {
+        _main.Recording.IsOpen = false;
+        _main.Export.IsOpen = true;
+        ProfileList.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+    }
+
+    private void CloseSheets_Click(object sender, RoutedEventArgs e) => CloseSheets();
+
+    private void CloseSheets()
+    {
+        _main.Recording.IsOpen = false;
+        _main.Export.IsOpen = false;
+    }
+
+    // ---------------------------------------------------------------- the store on disk
+
+    /// <summary>An agent or the CLI can change the project at any time; the window keeps up on its own.</summary>
+    private void WatchStore()
+    {
+        Directory.CreateDirectory(_main.StoreRoot);
+        _reload = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        _reload.Tick += (_, _) =>
+        {
+            _reload.Stop();
+            if (Keyboard.FocusedElement is not TextBox)
+            {
+                _main.RefreshFromDisk();
+            }
         };
 
-        if (dialog.ShowDialog(this) == true)
+        _watcher = new FileSystemWatcher(_main.StoreRoot, "*.json") { IncludeSubdirectories = true, EnableRaisingEvents = true };
+        _watcher.Changed += Schedule;
+        _watcher.Renamed += Schedule;
+        _watcher.Deleted += Schedule;
+
+        void Schedule(object sender, FileSystemEventArgs e) => Dispatcher.BeginInvoke(() =>
         {
-            _viewModel.ImportVideo(dialog.FileName);
+            _reload.Stop();
+            _reload.Start();
+        });
+    }
+
+    // ---------------------------------------------------------------- keyboard, mouse, drag and drop
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            CloseSheets();
+            _main.IsNamingProject = false;
+            _main.Review.NewEdit.IsOpen = false;
+            return;
+        }
+
+        var typing = Keyboard.FocusedElement is TextBox or Button or CheckBox or ComboBox;
+        if (typing || !_main.HasVideo || _main.Recording.IsOpen || _main.Export.IsOpen)
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Space:
+                Player.TogglePlay();
+                break;
+            case Key.Left:
+                Player.Skip(-1);
+                break;
+            case Key.Right:
+                Player.Skip(1);
+                break;
+            default:
+                return;
+        }
+
+        e.Handled = true;
+    }
+
+    private void NewProject_Click(object sender, RoutedEventArgs e)
+    {
+        _main.IsNamingProject = !_main.IsNamingProject;
+        ProjectNameBox.Focus();
+    }
+
+    private void ProjectName_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && _main.CreateProjectCommand.CanExecute(null))
+        {
+            _main.CreateProjectCommand.Execute(null);
         }
     }
 
-    protected override void OnClosed(EventArgs e)
+    private void CardText_KeyDown(object sender, KeyEventArgs e)
     {
-        // Closing mid-recording stops gracefully so the current chunk is not lost.
+        if (e.Key == Key.Enter)
+        {
+            ((UIElement)sender).MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)); // leaving the box saves it
+        }
+    }
+
+    private void StartHere_Click(object sender, RoutedEventArgs e) => Player.StartHere();
+
+    private void EndHere_Click(object sender, RoutedEventArgs e) => Player.EndHere();
+
+    private void Window_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = _main.HasProject && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private async void Window_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
+        {
+            foreach (var file in files)
+            {
+                await _main.ImportAsync(file);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- closing
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
         Dispose();
-        base.OnClosed(e);
+        base.OnClosing(e);
     }
 
     public void Dispose()
     {
-        _viewModel.Dispose();
+        _watcher?.Dispose();
+        _pill?.Close();
+        _main.Dispose();
         GC.SuppressFinalize(this);
     }
+
+    // ---------------------------------------------------------------- IShell
+
+    public bool Confirm(string question, string details, string action) =>
+        MessageBox.Show(this, $"{question}\n\n{details}", $"{action}?", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) == MessageBoxResult.OK;
+
+    public string? PickVideo() => Pick("Import a video", "Videos|*.mp4;*.mov;*.mkv;*.avi;*.webm;*.wmv|All files|*.*");
+
+    public string? PickImage() => Pick("Choose a logo", "Images|*.png;*.jpg;*.jpeg|All files|*.*");
+
+    private string? Pick(string title, string filter)
+    {
+        var dialog = new OpenFileDialog { Title = title, Filter = filter, CheckFileExists = true };
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
+    public void ShowInFolder(string path) => Process.Start("explorer.exe", $"/select,\"{path}\"");
+
+    public void CopyText(string text)
+    {
+        try
+        {
+            Clipboard.SetText(text);
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            // Another program holds the clipboard right now; pressing the button again works.
+        }
+    }
+
+    public void OnUi(Action action) => Dispatcher.BeginInvoke(action);
 }

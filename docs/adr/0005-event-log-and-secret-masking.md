@@ -15,7 +15,7 @@ lines carry tokens — a logging feature that leaks secrets would be worse than 
    - `command` — command line, exit code, duration (the build/test signal)
    - `focus` — app, window title, and (when an editor extension reports it) file + line
    - `typing` — character *counts* per bucket; never content
-   - `click` — counts; never coordinates or content
+   - `click` — counts; positions only when the user switches them on ([ADR-0014](0014-activity-log.md))
    - `marker` — user/agent flags (e.g. `retake` start/end, chapter markers)
    - `note` — free text
 2. **Every free-text field passes through `SecretMasker` before it is written.** Masked shapes include:
@@ -34,5 +34,12 @@ lines carry tokens — a logging feature that leaks secrets would be worse than 
 - Positive: masking is a pure function with a dedicated test table — easy to extend, easy to verify.
 - Negative: a novel secret shape slips through until a pattern is added. Mitigation: the masker is the only place
   to extend, tests pin the behavior, and typing/click content is never logged at all.
-- Negative: focus events without an editor extension carry window titles only, not file:line (roadmap: VS Code
-  extension, ADR-0013 candidate).
+- Negative: focus events without the VS Code extension carry window titles only, not file and line.
+
+## Amended in 0.3.0
+
+The first rules missed common cases: `GITHUB_TOKEN=…` (a word boundary does not separate `_` from `T`), `--password secret`,
+`curl -u user:secret`, quoted values with spaces, and most vendors' tokens. The masker now leans towards masking too much inside
+commands, and still leaves prose alone. [The event log page](../event-log.md#secret-masking) lists what is covered and what is not.
+
+The shell hooks write to disk before Clapper sees anything, so they mask too. Their rules mirror `SecretMasker.cs` and change with it.

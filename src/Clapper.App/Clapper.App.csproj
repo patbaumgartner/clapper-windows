@@ -6,10 +6,17 @@
     <UseWPF>true</UseWPF>
     <!-- Lets Linux/macOS build (not run) the WPF project, so CI stays multi-OS. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Nullable>enable</Nullable>
     <AssemblyName>Clapper.App</AssemblyName>
     <RootNamespace>Clapper.App</RootNamespace>
+    <ApplicationIcon>Assets\clapper.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Description>Clapper: record what you did, not just what you said.</Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\clapper.ico" />
+    <Resource Include="..\..\assets\icon\clapper-512.png" Link="Assets\clapper-512.png" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Clapper.Core\Clapper.Core.csproj" />

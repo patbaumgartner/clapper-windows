@@ -34,6 +34,34 @@ public class SecretMaskerTests
         Assert.Equal(expected, SecretMasker.MaskSecrets(input));
     }
 
+    [Theory]
+    [InlineData("export GITHUB_TOKEN=hunter2")]
+    [InlineData("AZURE_CLIENT_SECRET=hunter2 terraform apply")]
+    [InlineData("SECRET_KEY_BASE=hunter2")]
+    [InlineData("$env:DB_PASSWORD = 'hunter2 with spaces'")]
+    [InlineData("mysql --password hunter2 -h db")]
+    [InlineData("tool --client-secret \"hunter2 x\"")]
+    [InlineData("{\"password\": \"hunter2 x\"}")]
+    [InlineData("password=\"a\\\"b hunter2\"")]
+    [InlineData("token=sk-" + "abcdefghijklmnop1234.hunter2")]
+    [InlineData("curl -u bob:\"hunter2 x\" https://example.com")]
+    [InlineData("git clone https://bob:p@hunter2@example.com/x.git")]
+    [InlineData("curl -u admin:hunter2 https://example.com")]
+    [InlineData("curl --user 'admin:hunter2' https://example.com")]
+    [InlineData("redis-cli -u redis://:hunter2@cache:6379")]
+    [InlineData("curl 'https://x.blob.core.windows.net/a?sv=1&sig=hunter2'")]
+    [InlineData("AccountKey=hunter2;EndpointSuffix=core.windows.net")]
+    [InlineData("curl -H 'Authorization: Basic hunter2hunter2=='")]
+    [InlineData("stripe --key sk_live_" + "hunter2hunter2hunter2")]
+    public void Masks_the_ways_secrets_reach_a_command_line(string input)
+    {
+        var masked = SecretMasker.MaskSecrets(input);
+
+        Assert.DoesNotContain("hunter2", masked);
+        Assert.Contains(SecretMasker.Mask, masked);
+        Assert.DoesNotContain("hunter2", SecretMasker.MaskSecrets(masked)); // hooks mask first, Clapper masks again
+    }
+
     [Fact]
     public void Does_not_mask_space_separated_words_that_look_like_keys()
     {
@@ -63,6 +91,9 @@ public class SecretMaskerTests
     [InlineData("git status")]
     [InlineData("dotnet build --nologo")]
     [InlineData("npm run dev")]
+    [InlineData("ssh deploy@example.com")]
+    [InlineData("docker run -u 1000 -p 8080:80 nginx")]
+    [InlineData("dotnet test --filter Tokenizer")]
     public void Leaves_ordinary_commands_untouched(string input)
     {
         Assert.Equal(input, SecretMasker.MaskSecrets(input));

@@ -8,8 +8,8 @@ namespace Clapper.Core.Recording;
 /// Builds the ffmpeg argument lists for recording. Pure functions of their inputs, so the whole
 /// recording surface is testable without a camera, a microphone or a desktop:
 /// <list type="bullet">
-/// <item>screen via gdigrab (whole desktop or one window), or a synthetic test pattern via lavfi;</item>
-/// <item>microphone and camera via DirectShow;</item>
+/// <item>screen via ddagrab or gdigrab on Windows, x11grab on Linux, or a synthetic test pattern;</item>
+/// <item>microphone and camera via DirectShow, or PulseAudio and V4L2 on Linux;</item>
 /// <item>crash-safe chunked MP4 output (the segment muxer) that a later concat pass finalizes;</item>
 /// <item>device enumeration parsing for <c>ffmpeg -list_devices</c>.</item>
 /// </list>
@@ -23,7 +23,7 @@ public static partial class RecordingCommandBuilder
     /// </summary>
     /// <param name="spec">What to record.</param>
     /// <param name="segmentPattern">Main output pattern, e.g. <c>C:\takes\chunk_%03d.mp4</c>.</param>
-    /// <param name="cameraOutputPath">Where the camera file goes; null when no camera is recorded.</param>
+    /// <param name="cameraOutputPath">Camera output pattern, e.g. <c>C:\takes\camera_%03d.mp4</c>; null when no camera is recorded.</param>
     public static IReadOnlyList<string> BuildRecordArguments(RecordingSpec spec, string segmentPattern, string? cameraOutputPath)
     {
         if (!spec.RecordScreen && !spec.TestPattern)
@@ -36,119 +36,211 @@ public static partial class RecordingCommandBuilder
             throw new ArgumentException("Recording a camera needs an output path for the camera file.", nameof(spec));
         }
 
+        if (spec.Platform == CapturePlatform.Unsupported && (!spec.TestPattern || spec.RecordCamera))
+        {
+            throw new InvalidOperationException(
+                "Clapper records on Windows and on Linux with X11. Here, record with another tool and import the file with: clapper add <projectId> <video>");
+        }
+
         var arguments = new List<string> { "-y", "-hide_banner" };
-        var nextInput = 0;
-        var videoInput = -1;
+        AddVideoInput(arguments, spec);
+        var nextInput = 1;
+
         var audioInput = -1;
-        var cameraInput = -1;
-
-        // --- video source -------------------------------------------------
-        if (spec.TestPattern)
-        {
-            var size = spec.Width is { } w && spec.Height is { } h
-                ? $"{w.ToString(CultureInfo.InvariantCulture)}x{h.ToString(CultureInfo.InvariantCulture)}"
-                : "1280x720";
-
-            // -re paces the synthetic source to real time, exactly like a screen or camera does.
-            // Without it, testsrc2 generates content at encoding speed (hundreds of times real
-            // time), which would make chunk boundaries and durations meaningless.
-            arguments.AddRange(["-re", "-f", "lavfi", "-i", $"testsrc2=size={size}:rate={Fmt(spec.Framerate)}"]);
-            videoInput = nextInput++;
-        }
-        else
-        {
-            arguments.AddRange(["-f", "gdigrab", "-framerate", Fmt(spec.Framerate)]);
-            if (spec.Width is { } w && spec.Height is { } h)
-            {
-                arguments.AddRange(["-video_size", $"{w.ToString(CultureInfo.InvariantCulture)}x{h.ToString(CultureInfo.InvariantCulture)}"]);
-            }
-
-            arguments.AddRange(spec.WindowTitle is { } window
-                ? ["-i", $"title={window}"]
-                : ["-i", "desktop"]);
-            videoInput = nextInput++;
-        }
-
-        // --- audio source -------------------------------------------------
         if (spec.RecordMic)
         {
-            if (spec.TestPattern)
-            {
-                // A tone stands in for the microphone: the audio pipeline is exercised, no room noise is recorded.
-                arguments.AddRange(["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100"]);
-            }
-            else
-            {
-                var device = spec.MicDevice ?? throw new ArgumentException(
-                    "Recording a microphone needs a device name (the CLI auto-detects the first audio device).", nameof(spec));
-                arguments.AddRange(["-f", "dshow", "-i", $"audio={device}"]);
-            }
-
+            AddMicInput(arguments, spec);
             audioInput = nextInput++;
         }
 
-        // --- camera source ------------------------------------------------
+        var cameraInput = -1;
         if (spec.RecordCamera)
         {
-            var device = spec.CameraDevice ?? throw new ArgumentException(
-                "Recording a camera needs a device name (the CLI auto-detects the first video device).", nameof(spec));
-            arguments.AddRange([
-                "-f", "dshow",
-                "-video_size", $"{spec.CameraWidth.ToString(CultureInfo.InvariantCulture)}x{spec.CameraHeight.ToString(CultureInfo.InvariantCulture)}",
-                "-framerate", Fmt(spec.Framerate),
-                "-i", $"video={device}",
-            ]);
-            cameraInput = nextInput++;
+            AddCameraInput(arguments, spec);
+            cameraInput = nextInput;
         }
 
         // --- main output: the take, chunked for crash safety --------------
-        arguments.AddRange(["-map", $"{videoInput.ToString(CultureInfo.InvariantCulture)}:v"]);
+        arguments.AddRange(["-map", "0:v"]);
         if (audioInput >= 0)
         {
             arguments.AddRange(["-map", $"{audioInput.ToString(CultureInfo.InvariantCulture)}:a"]);
         }
 
-        arguments.AddRange(["-c:v", "libx264", "-preset", "veryfast", "-crf", spec.Crf.ToString(CultureInfo.InvariantCulture), "-pix_fmt", "yuv420p"]);
-
-        // The segment muxer can only start a new chunk at a keyframe, so the GOP is pinned to
-        // 2 seconds: chunk boundaries (segment_time) then land on keyframes, chunks stay true to
-        // their length, and the final video keeps a seek-friendly keyframe every 2s.
-        arguments.AddRange(["-g", (spec.Framerate * 2).ToString(CultureInfo.InvariantCulture)]);
+        AddScreenEncoder(arguments, spec);
 
         if (audioInput >= 0)
         {
-            arguments.AddRange(["-c:a", "aac", "-b:a", "192k"]);
+            // The microphone and the screen run on different clocks; async keeps an hour in sync.
+            arguments.AddRange(["-af", "aresample=async=1000", "-c:a", "aac", "-b:a", "192k"]);
         }
         else
         {
             arguments.Add("-an");
         }
 
-        arguments.AddRange(["-f", "segment", "-segment_time", spec.SegmentSeconds.ToString(CultureInfo.InvariantCulture), "-reset_timestamps", "1"]);
+        AddChunkedOutput(arguments, spec, segmentPattern);
+
+        // --- camera output: its own file, chunked the same way --------------
+        if (spec.RecordCamera)
+        {
+            arguments.AddRange(["-map", $"{cameraInput.ToString(CultureInfo.InvariantCulture)}:v"]);
+            AddVideoEncoder(arguments, spec);
+            arguments.Add("-an");
+            AddChunkedOutput(arguments, spec, cameraOutputPath!);
+        }
+
+        return arguments;
+    }
+
+    private static void AddVideoInput(List<string> arguments, RecordingSpec spec)
+    {
+        if (spec.TestPattern)
+        {
+            // -re paces the synthetic source to real time, exactly like a screen or camera does.
+            // Without it, testsrc2 generates content at encoding speed (hundreds of times real
+            // time), which would make chunk boundaries and durations meaningless.
+            arguments.AddRange(["-re", "-f", "lavfi", "-i", $"testsrc2=size={Size(spec.Width, spec.Height)}:rate={Fmt(spec.Framerate)}"]);
+            return;
+        }
+
+        if (spec.Platform == CapturePlatform.LinuxX11)
+        {
+            if (spec.WindowTitle is not null)
+            {
+                throw new InvalidOperationException("Recording a single window works on Windows only. Leave out --window to record the screen.");
+            }
+
+            var display = Environment.GetEnvironmentVariable("DISPLAY") is { Length: > 0 } value ? value : ":0";
+            arguments.AddRange(["-f", "x11grab", "-framerate", Fmt(spec.Framerate)]);
+            if (spec.Region is { } area)
+            {
+                arguments.AddRange(["-video_size", Size(area.Width, area.Height)]);
+                display += $"+{Int(area.X)},{Int(area.Y)}";
+            }
+
+            arguments.AddRange(["-i", display]);
+            return;
+        }
+
+        if (spec.Method != CaptureMethod.Gdi && spec.WindowTitle is null)
+        {
+            arguments.AddRange(["-f", "lavfi", "-i", $"ddagrab=output_idx={Int(spec.GpuOutput)}:framerate={Fmt(spec.Framerate)}"]);
+            return;
+        }
+
+        arguments.AddRange(["-f", "gdigrab", "-framerate", Fmt(spec.Framerate)]);
+        if (spec.WindowTitle is { } window)
+        {
+            arguments.AddRange(["-i", $"title={window}"]);
+            return;
+        }
+
+        if (spec.Region is { } region)
+        {
+            arguments.AddRange(["-offset_x", Int(region.X), "-offset_y", Int(region.Y), "-video_size", Size(region.Width, region.Height)]);
+        }
+
+        arguments.AddRange(["-i", "desktop"]);
+    }
+
+    private static void AddMicInput(List<string> arguments, RecordingSpec spec)
+    {
+        if (spec.TestPattern)
+        {
+            // A tone stands in for the microphone: the audio pipeline is exercised, no room noise is recorded.
+            arguments.AddRange(["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100"]);
+            return;
+        }
+
+        var device = spec.MicDevice ?? throw new ArgumentException(
+            "Recording a microphone needs a device name (the CLI auto-detects the first audio device).", nameof(spec));
+        arguments.AddRange(spec.Platform == CapturePlatform.LinuxX11
+            ? ["-f", "pulse", "-i", device]
+            : ["-f", "dshow", "-rtbufsize", "64M", "-audio_buffer_size", "50", "-i", $"audio={device}"]);
+    }
+
+    private static void AddCameraInput(List<string> arguments, RecordingSpec spec)
+    {
+        var device = spec.CameraDevice ?? throw new ArgumentException(
+            "Recording a camera needs a device name (the CLI auto-detects the first video device).", nameof(spec));
+        var isLinux = spec.Platform == CapturePlatform.LinuxX11;
+        arguments.AddRange(["-f", isLinux ? "v4l2" : "dshow"]);
+        if (!isLinux)
+        {
+            arguments.AddRange(["-rtbufsize", "256M"]);
+        }
+
+        arguments.AddRange([
+            "-video_size", Size(spec.CameraWidth, spec.CameraHeight),
+            "-framerate", Fmt(spec.Framerate),
+            "-i", isLinux ? device : $"video={device}",
+        ]);
+    }
+
+    /// <summary>BT.709 in, BT.709 written down: without the tags players guess, and reds and greens shift.</summary>
+    private const string ToTaggedBt709 =
+        "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709";
+
+    /// <summary>
+    /// Filters and encoder for the screen. The Windows encoder converts to BT.601 on the graphics card
+    /// and mislabels the result, so the label is set by hand (measured against a color card).
+    /// </summary>
+    internal static void AddScreenEncoder(List<string> arguments, RecordingSpec spec)
+    {
+        // H.264 needs even sides and a window can have any size: drop the odd pixel row or column.
+        const string evenSize = "crop=trunc(iw/2)*2:trunc(ih/2)*2";
+        var fps = $"fps={Fmt(spec.Framerate)}";
+        var isGpu = !spec.TestPattern && spec.WindowTitle is null && spec.Platform == CapturePlatform.Windows;
+
+        if (isGpu && spec.Method == CaptureMethod.GpuEncoded)
+        {
+            arguments.AddRange([
+                "-vf", $"{fps},setparams=range=tv:colorspace=smpte170m:color_primaries=bt709:color_trc=bt709",
+                "-c:v", "h264_mf", "-hw_encoding", "1", "-rate_control", "quality", "-quality", "70",
+                "-g", Int(spec.Framerate * 2),
+            ]);
+            return;
+        }
+
+        arguments.AddRange(["-vf", isGpu && spec.Method == CaptureMethod.Gpu
+            ? $"{fps},hwdownload,format=bgra,{evenSize},{ToTaggedBt709}"
+            : $"{evenSize},{ToTaggedBt709}"]);
+        AddVideoEncoder(arguments, spec, preset: isGpu ? "superfast" : "veryfast");
+    }
+
+    /// <summary>
+    /// The segment muxer can only start a new chunk at a keyframe, so the GOP is pinned to 2 seconds:
+    /// chunks stay true to their length and the video keeps a seek-friendly keyframe every 2 seconds.
+    /// </summary>
+    private static void AddVideoEncoder(List<string> arguments, RecordingSpec spec, string preset = "veryfast") =>
+        arguments.AddRange([
+            "-c:v", "libx264", "-preset", preset, "-crf", Int(spec.Crf), "-pix_fmt", "yuv420p",
+            "-g", Int(spec.Framerate * 2),
+        ]);
+
+    private static void AddChunkedOutput(List<string> arguments, RecordingSpec spec, string pattern)
+    {
+        arguments.AddRange(["-f", "segment", "-segment_time", Int(spec.SegmentSeconds), "-reset_timestamps", "1"]);
         if (spec.MaxDurationSeconds is { } maxDuration)
         {
             arguments.AddRange(["-t", Fmt(maxDuration)]);
         }
 
-        arguments.Add(segmentPattern);
+        arguments.Add(pattern);
+    }
 
-        // --- camera output: its own file, same encoder settings ------------
-        if (spec.RecordCamera)
-        {
-            arguments.AddRange([
-                "-map", $"{cameraInput.ToString(CultureInfo.InvariantCulture)}:v",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", spec.Crf.ToString(CultureInfo.InvariantCulture), "-pix_fmt", "yuv420p",
-                "-g", (spec.Framerate * 2).ToString(CultureInfo.InvariantCulture),
-                "-an",
-            ]);
-            if (spec.MaxDurationSeconds is { } cameraMaxDuration)
-            {
-                arguments.AddRange(["-t", Fmt(cameraMaxDuration)]);
-            }
+    private static string Int(int value) => value.ToString(CultureInfo.InvariantCulture);
 
-            arguments.Add(cameraOutputPath!);
-        }
+    private static string Size(int width, int height) => $"{Int(width)}x{Int(height)}";
 
+    /// <summary>A few frames through the same input, filters and encoder a recording would use, written nowhere.</summary>
+    public static IReadOnlyList<string> BuildProbeArguments(RecordingSpec spec)
+    {
+        var arguments = new List<string> { "-hide_banner", "-v", "error" };
+        AddVideoInput(arguments, spec);
+        AddScreenEncoder(arguments, spec);
+        arguments.AddRange(["-an", "-frames:v", "5", "-f", "null", "-"]);
         return arguments;
     }
 
@@ -160,14 +252,14 @@ public static partial class RecordingCommandBuilder
     /// Parses <c>ffmpeg -list_devices</c> stderr into devices. Device lines look like
     /// <c>[dshow @ 0000...] "Microphone Array (Intel ...)" (audio)</c>; "Alternative name" lines are skipped.
     /// </summary>
-    public static IReadOnlyList<DshowDevice> ParseDeviceList(string stderr)
+    public static IReadOnlyList<CaptureDevice> ParseDeviceList(string stderr)
     {
-        var devices = new List<DshowDevice>();
+        var devices = new List<CaptureDevice>();
         foreach (Match match in DeviceLine().Matches(stderr))
         {
             var name = match.Groups["name"].Value;
             var isVideo = string.Equals(match.Groups["kind"].Value, "video", StringComparison.OrdinalIgnoreCase);
-            devices.Add(new DshowDevice(name, isVideo));
+            devices.Add(new CaptureDevice(name, isVideo));
         }
 
         return devices;

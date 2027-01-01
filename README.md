@@ -1,121 +1,103 @@
-# Clapper
+<p align="center">
+  <img src="assets/icon/clapper-512.png" width="112" alt="">
+</p>
 
-**The open-source screen recorder for Windows that knows what you did — not just what you said.**
+<h1 align="center">Clapper</h1>
 
-Clapper records your screen, camera and voice while keeping a log of what happened — every terminal command and its exit code, every test run, the file and line you were working on. Then your own AI agent (Claude Code, Codex, Cursor…) reads that log and proposes edits. You review every change. Nothing leaves your machine. Ever.
+<p align="center">
+  The screen recorder for Windows that knows what you did, not just what you said.<br>
+  Open source. Everything stays on your PC.
+</p>
 
-> **Status: early, working software.** The engine, MCP server, CLI and the Windows desktop app are
-> implemented and tested (151 tests, including real recordings and a full record→rough-cut→export
-> pipeline). The desktop app is new in 0.2.0 —
-> see [Status](#status) and the [roadmap ADRs](docs/adr).
+<p align="center">
+  <a href="https://github.com/patbaumgartner/clapper-windows/actions/workflows/ci.yml"><img src="https://github.com/patbaumgartner/clapper-windows/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/patbaumgartner/clapper-windows/releases/latest"><img src="https://img.shields.io/github/v/release/patbaumgartner/clapper-windows" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/patbaumgartner/clapper-windows" alt="Apache 2.0"></a>
+</p>
 
----
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-dark.png">
+  <img src="docs/images/app-light.png" alt="Clapper with a coding take: the video zoomed onto a method, a timeline with colored edits below it, and suggested edits to accept or refuse on the right">
+</picture>
 
 ## Why another recorder?
 
-Most tools only have the transcript. They hear *"okay, so that passed"* and guess.
-
-Clapper also keeps the **event log**:
-
-| What other tools see | What Clapper sees |
-|---|---|
-| `"...and now we run the tests. Okay. Okay, so that passed."` → *guess: cut the pause* | `12:04 terminal ./mvnw test` → `12:23 exit 0 (19.7s)` → `12:25 focus OrderService.java:44` → *know: speed the test run up 4x, then zoom on line 44* |
-
-That log powers edits that are **reasoned about instead of guessed**:
-
-- Builds and test runs get **sped up, not cut** — viewers still see them finish.
-- Pauses, dead air, filler words (*um, uh, äh…*) and **restarts** are proposed for removal.
-- The agent can **zoom onto the line of code you were typing** and **blur secrets on screen**.
-- Secrets in command lines are **masked before they ever touch disk**.
-
-## The loop
+Other tools only have your words. They hear *"okay, so that passed"* and guess.
+Clapper also keeps a log of what happened while you recorded:
 
 ```
-Record  →  Event log + transcript  →  Agent proposes  →  You review  →  Export
- (screen,          (local,              (rough cut or       (every change    (YouTube, Shorts,
-  camera, mic)      secrets masked)      your agent)         waits for yes)    LinkedIn, X)
+0:12  ./mvnw test        exit 0 after 19.7 s
+0:32  OrderService.java  line 44
+0:35  chapter            The checkout method
 ```
 
-1. **Record like you always do.** Whole screen, one window, plus camera and mic. Clapper logs commands, test runs,
-   focus and typing counts as you go.
-2. **Your agent proposes the edit.** Ask Claude Code, Codex or Cursor — they talk to Clapper over
-   [MCP](docs/agent-guide.md). Or click **rough cut** for an automatic first pass with no agent at all.
-3. **You approve.** Every proposed change waits for your yes. Preview it, accept it, undo it by name.
-4. **Export** for YouTube, Shorts, LinkedIn or X — rendered locally with ffmpeg.
+So it can suggest edits with a reason: speed the test run up instead of cutting it, zoom onto the click, cut the
+sentence you started over. **Every suggestion waits for your yes.**
 
-## Quick start
+## Install
 
-Requirements: **Windows 10/11 x64**, [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
-(to build from source), [ffmpeg](https://ffmpeg.org/download.html) on PATH. Optional:
-[whisper.cpp](https://github.com/ggerganov/whisper.cpp) for local transcription.
+1. Get ffmpeg, which does the recording and rendering:
+
+   ```powershell
+   winget install Gyan.FFmpeg
+   ```
+
+2. Download `clapper-app-…-win-x64.zip` from the [latest release](https://github.com/patbaumgartner/clapper-windows/releases/latest),
+   unpack it and start `Clapper.App.exe`. (There is a `win-arm64` build too.)
+
+The app is not code-signed yet, so Windows SmartScreen may ask before the first start.
+
+Want the newest state? The [snapshot](https://github.com/patbaumgartner/clapper-windows/releases/tag/snapshot) is rebuilt with every change on `main`.
+
+## How it works
+
+1. **Record.** Pick a screen, microphone and camera. A small control stays on top while you work; it never shows up in the video.
+2. **Suggest edits.** Clapper finds pauses, filler words, false starts, long builds and clicks worth a zoom.
+3. **Decide.** Select a suggestion to see it in the preview. Accept it, keep things as they are, or add your own cut, zoom, title or hidden area.
+4. **Export** for YouTube, Shorts, LinkedIn, X or as a GIF, with captions, chapters and your camera in the corner.
+
+## Bring your own AI agent
+
+Claude Code, Codex, Cursor and other [MCP](https://modelcontextprotocol.io) clients can read the transcript and the log,
+look at frames, and suggest edits. The app shows them as they arrive.
+
+```powershell
+claude mcp add clapper -- C:\path\to\clapper.exe mcp
+```
+
+See the [agent guide](docs/agent-guide.md).
+
+## What runs where
+
+| | Windows 10/11 | Linux | macOS |
+|---|:---:|:---:|:---:|
+| Desktop app | ✓ | | |
+| Command line, export, captions, MCP server | ✓ | ✓ | ✓ |
+| Screen recording | ✓ | X11 only | import a video |
+| Shell log | PowerShell, Git Bash, WSL | bash, zsh, PowerShell | bash, zsh |
+
+The command line has everything the app has. Try the whole loop without a camera:
+
+```
+clapper doctor     # what is installed, and how to get what is missing
+clapper demo       # builds a demo project and exports it
+```
+
+## Documentation
+
+- [Getting started](docs/getting-started.md): install, first recording, captions
+- [Agent guide](docs/agent-guide.md) and [MCP tools](docs/mcp-tools.md)
+- [Shell log](tools/shell/README.md) and [VS Code extension](tools/vscode-clapper-extension/README.md)
+- [Privacy](docs/privacy.md): what is written to disk, precisely
+- [Use cases](docs/use-cases.md), [architecture](docs/architecture.md), [event log format](docs/event-log.md) and [decisions](docs/adr)
+
+## Build it yourself
 
 ```powershell
 git clone https://github.com/patbaumgartner/clapper-windows.git
 cd clapper-windows
-dotnet build Clapper.slnx
-dotnet test Clapper.slnx        # 151 tests, including real recordings and a full end-to-end pipeline
+dotnet test Clapper.slnx                 # .NET 10 SDK; renders and records with the real ffmpeg
+dotnet run --project src/Clapper.App
 ```
 
-## See the whole loop in 30 seconds
-
-No camera, no mic, no recording needed — `demo` synthesizes a 40-second take with fillers, a restart, a build wait
-and a secret in a command line, then rough-cuts, accepts and exports a real MP4:
-
-```powershell
-dotnet run --project src/Clapper.Cli -- demo
-```
-
-You get:
-
-```
-Rough cut proposed 4 edits:
-  rc-001  Cut         0.0s–   3.0s  restart: "So today we..." is tried again right after
-  rc-002  Cut         5.9s–   6.4s  filler word: "um"
-  rc-003  SpeedUp    12.0s–  20.0s  "./mvnw test" ran for 8.0s — sped up 4x instead of cut
-  rc-004  Cut        23.8s–  40.0s  dead air at the end: 16.4s
-Accepted 4 edits — the 40s take became 14.3s (25.7s saved).
-```
-
-## Connect your AI agent
-
-See the [agent guide](docs/agent-guide.md) — Claude Code, Codex, Cursor and any other MCP client, with copy-paste
-commands for `clapper mcp`.
-
-## What works today
-
-| Area | State |
-|---|---|
-| Event log (commands with exit codes, focus, typing counts) with secret masking | ✅ implemented, tested |
-| Rough cut engine: fillers, pauses, dead air, restarts, doubled words, build speed-ups | ✅ implemented, tested |
-| Timeline compiler and ffmpeg export pipeline | ✅ implemented, tested |
-| Crash-safe screen recording (15-minute chunks, mic and camera, window capture) | ✅ implemented, tested |
-| MCP server with 20 tools (read, propose, dispose, export, log_event) | ✅ implemented, tested against live stdio |
-| CLI: record, add, log, rough-cut, accept, export, demo, transcribe, mcp | ✅ implemented, 151 tests |
-| Local transcription (whisper.cpp) | ✅ core parser tested, CLI wired |
-| Chapters: proposed from event log, embedded in every export, YouTube-ready text | ✅ implemented, tested |
-| Title overlays (lower thirds) and brand kit colors in exports | ✅ implemented, tested |
-| Windows desktop app (WPF): record, review, export — the full loop in one window | ✅ implemented (0.2.0) |
-| Shell hook for automatic command logging | ✅ available in `tools/shell/` |
-
-Everything above marked ✅ runs without modification and is covered by tests.
-
-## Project layout
-
-```
-src/
-  Clapper.Core/        domain, engines, storage (net10.0, no dependencies)
-  Clapper.Mcp/         MCP server (net10.0)
-  Clapper.Cli/         clapper CLI and ingest command
-  Clapper.App/         WPF desktop app (net10.0-windows)
-docs/
-  adr/                 architecture decision records
-  use-cases.md         what works, proven by tests
-  agent-guide.md       connecting Claude Code / Codex / Cursor
-  privacy.md           local-first, no cloud promise
-tools/shell/           PowerShell shell hook
-.github/workflows/    CI, CodeQL, dependabot, release
-```
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions are welcome: [CONTRIBUTING.md](CONTRIBUTING.md). Clapper is licensed under [Apache 2.0](LICENSE).

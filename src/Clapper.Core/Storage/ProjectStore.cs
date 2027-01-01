@@ -42,13 +42,13 @@ public sealed class ProjectStore
 
     public string ProjectsDirectory => Path.Combine(RootDirectory, "projects");
 
-    public string ProjectDirectory(string projectId) => Path.Combine(ProjectsDirectory, projectId);
+    public string ProjectDirectory(string projectId) => Path.Combine(ProjectsDirectory, SafeId(projectId));
 
     public string ProjectFilePath(string projectId) => Path.Combine(ProjectDirectory(projectId), "project.json");
 
     public string TakesDirectory(string projectId) => Path.Combine(ProjectDirectory(projectId), "takes");
 
-    public string TakeDirectory(string projectId, string takeId) => Path.Combine(TakesDirectory(projectId), takeId);
+    public string TakeDirectory(string projectId, string takeId) => Path.Combine(TakesDirectory(projectId), SafeId(takeId));
 
     public string TakeMetaPath(string projectId, string takeId) => Path.Combine(TakeDirectory(projectId, takeId), "meta.json");
 
@@ -63,6 +63,44 @@ public sealed class ProjectStore
     public string ExportsDirectory(string projectId) => Path.Combine(ProjectDirectory(projectId), "exports");
 
     public string BrandKitsDirectory(string projectId) => Path.Combine(ProjectDirectory(projectId), "brandkits");
+
+    /// <summary>Where the shell hooks and the VS Code extension drop events until they are ingested.</summary>
+    public static string StagingFilePath
+    {
+        get
+        {
+            var directory = Environment.GetEnvironmentVariable("CLAPPER_STAGING_DIR");
+            if (string.IsNullOrEmpty(directory))
+            {
+                directory = OperatingSystem.IsWindows()
+                    ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Clapper", "staging")
+                    : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".clapper", "staging");
+            }
+
+            return Path.Combine(directory, "clapper-events.jsonl");
+        }
+    }
+
+    /// <summary>
+    /// The store every surface opens unless told otherwise: <c>CLAPPER_ROOT</c>, or a Clapper folder
+    /// in the user's videos, because that is where recordings belong.
+    /// </summary>
+    public static string DefaultRoot
+    {
+        get
+        {
+            var root = Environment.GetEnvironmentVariable("CLAPPER_ROOT");
+            if (!string.IsNullOrEmpty(root))
+            {
+                return root;
+            }
+
+            var videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+            return Path.Combine(
+                string.IsNullOrEmpty(videos) ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : videos,
+                "Clapper");
+        }
+    }
 
     // ---------------------------------------------------------------- projects
 
@@ -109,7 +147,7 @@ public sealed class ProjectStore
         var summaries = new List<ProjectSummary>();
         foreach (var directory in Directory.EnumerateDirectories(ProjectsDirectory))
         {
-            var project = LoadProject(Path.GetFileName(directory));
+            var project = ReadOrSkip(() => LoadProject(Path.GetFileName(directory)));
             if (project is null)
             {
                 continue;
@@ -170,7 +208,7 @@ public sealed class ProjectStore
         var takes = new List<TakeMeta>();
         foreach (var directory in Directory.EnumerateDirectories(takesDirectory).OrderBy(d => d, StringComparer.Ordinal))
         {
-            var take = LoadTake(projectId, Path.GetFileName(directory));
+            var take = ReadOrSkip(() => LoadTake(projectId, Path.GetFileName(directory)));
             if (take is not null)
             {
                 takes.Add(take);
@@ -182,6 +220,21 @@ public sealed class ProjectStore
 
     public void SaveTake(string projectId, TakeMeta take) =>
         WriteAtomic(TakeMetaPath(projectId, take.Id), take.ToJson());
+
+    /// <summary>Deletes a take with its video, log, transcript and proposals. There is no undo; the caller confirms first.</summary>
+    public void DeleteTake(string projectId, string takeId)
+    {
+        var directory = TakeDirectory(projectId, takeId);
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+
+        foreach (var proposal in ListProposals(projectId).Where(p => p.TakeId == takeId))
+        {
+            DeleteProposal(projectId, proposal.Id);
+        }
+    }
 
     // ---------------------------------------------------------------- transcript and events
 
@@ -199,6 +252,28 @@ public sealed class ProjectStore
 
     public IReadOnlyList<EventRecord> LoadEvents(string projectId, string takeId) => EventLogReader.ReadAll(EventsPath(projectId, takeId));
 
+    /// <summary>
+    /// Moves the take's start to when its first frame really was, and shifts every event that carries
+    /// a wall-clock time with it. ffmpeg needs up to a second to start capturing; without this,
+    /// every command and click would sit that much too late on the timeline.
+    /// </summary>
+    public TakeMeta AlignStart(string projectId, TakeMeta take, DateTimeOffset startedAt)
+    {
+        var events = LoadEvents(projectId, take.Id);
+        if (events.Count > 0)
+        {
+            var lines = events
+                .Select(e => e.At is { } at ? e with { T = Math.Round(Math.Max(0, (at - startedAt).TotalSeconds), 3) } : e)
+                .OrderBy(e => e.T)
+                .Select(e => e.ToJsonLine() + "\n");
+            WriteAtomic(EventsPath(projectId, take.Id), string.Concat(lines));
+        }
+
+        take.StartedAt = startedAt;
+        SaveTake(projectId, take);
+        return take;
+    }
+
     // ---------------------------------------------------------------- edit proposals and plan
 
     /// <summary>Saves or updates a proposal file.</summary>
@@ -209,13 +284,19 @@ public sealed class ProjectStore
             throw new ArgumentException("A proposal needs an id before it is saved.", nameof(proposal));
         }
 
-        Directory.CreateDirectory(ProposalsDirectory(projectId));
-        WriteAtomic(Path.Combine(ProposalsDirectory(projectId), proposal.Id + ".json"), proposal.ToJson());
+        WriteAtomic(ProposalPath(projectId, proposal.Id), proposal.ToJson());
+    }
+
+    /// <summary>Saves a proposal whose text, range or region changed, and keeps the plan in step.</summary>
+    public void UpdateProposal(string projectId, EditProposal proposal)
+    {
+        SaveProposal(projectId, proposal);
+        RewritePlan(projectId);
     }
 
     public EditProposal? LoadProposal(string projectId, string proposalId)
     {
-        var path = Path.Combine(ProposalsDirectory(projectId), proposalId + ".json");
+        var path = ProposalPath(projectId, proposalId);
         return File.Exists(path) ? EditProposal.FromJson(File.ReadAllText(path)) : null;
     }
 
@@ -231,8 +312,8 @@ public sealed class ProjectStore
         var proposals = new List<EditProposal>();
         foreach (var file in Directory.EnumerateFiles(directory, "*.json").OrderBy(f => f, StringComparer.Ordinal))
         {
-            var proposal = EditProposal.FromJson(File.ReadAllText(file));
-            if (status is null || proposal.Status == status)
+            var proposal = ReadOrSkip(() => EditProposal.FromJson(File.ReadAllText(file)));
+            if (proposal is not null && (status is null || proposal.Status == status))
             {
                 proposals.Add(proposal);
             }
@@ -243,10 +324,11 @@ public sealed class ProjectStore
 
     public void DeleteProposal(string projectId, string proposalId)
     {
-        var path = Path.Combine(ProposalsDirectory(projectId), proposalId + ".json");
+        var path = ProposalPath(projectId, proposalId);
         if (File.Exists(path))
         {
             File.Delete(path);
+            RewritePlan(projectId);
         }
     }
 
@@ -275,33 +357,66 @@ public sealed class ProjectStore
         proposal.Status = status;
         SaveProposal(projectId, proposal);
         RewritePlan(projectId);
+
+        if (status == EditStatus.Accepted && LoadTake(projectId, proposal.TakeId) is { Status: < TakeStatus.Edited } take)
+        {
+            take.Status = TakeStatus.Edited;
+            SaveTake(projectId, take);
+        }
     }
 
-    /// <summary>Replaces the whole set of proposals for a take (used by the rough-cut engine).</summary>
+    /// <summary>
+    /// Stores a fresh rough cut for a take and returns the proposals as saved. Waiting proposals of the
+    /// previous rough cut are replaced. Everything with a verdict stays, and so do proposals from
+    /// agents and the user; an edit the user already decided on is not proposed a second time.
+    /// Ids are numbered per project, so the rough cuts of two takes never overwrite each other.
+    /// </summary>
     public IReadOnlyList<EditProposal> ReplaceProposals(string projectId, string takeId, IEnumerable<EditProposal> proposals)
     {
-        var directory = ProposalsDirectory(projectId);
-        if (Directory.Exists(directory))
+        foreach (var stale in ListProposals(projectId).Where(p => p.TakeId == takeId && IsWaitingRoughCut(p)))
         {
-            foreach (var file in Directory.EnumerateFiles(directory, "*.json"))
-            {
-                var existing = EditProposal.FromJson(File.ReadAllText(file));
-                if (string.Equals(existing.TakeId, takeId, StringComparison.Ordinal) && existing.Status == EditStatus.Proposed)
-                {
-                    File.Delete(file);
-                }
-            }
+            File.Delete(ProposalPath(projectId, stale.Id));
         }
+
+        var existing = ListProposals(projectId);
+        var decided = existing.Where(p => p.TakeId == takeId && p.Status != EditStatus.Proposed).ToList();
+        var usedIds = existing.Select(p => p.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var nextNumber = 1;
 
         var saved = new List<EditProposal>();
         foreach (var proposal in proposals)
         {
-            SaveProposal(projectId, proposal);
-            saved.Add(proposal);
+            if (decided.Any(d => IsSameEdit(d, proposal)))
+            {
+                continue;
+            }
+
+            string id;
+            do
+            {
+                id = $"{RoughCutIdPrefix}{nextNumber++:000}";
+            }
+            while (!usedIds.Add(id));
+
+            var numbered = proposal with { Id = id };
+            SaveProposal(projectId, numbered);
+            saved.Add(numbered);
         }
 
+        RewritePlan(projectId);
         return saved;
     }
+
+    private const string RoughCutIdPrefix = "rc-";
+
+    private static bool IsWaitingRoughCut(EditProposal proposal) =>
+        proposal.Status == EditStatus.Proposed && proposal.Id.StartsWith(RoughCutIdPrefix, StringComparison.Ordinal);
+
+    private static bool IsSameEdit(EditProposal a, EditProposal b) =>
+        a.Kind == b.Kind
+        && Math.Abs(a.Start - b.Start) < 0.05
+        && Math.Abs(a.End - b.End) < 0.05
+        && string.Equals(a.Text, b.Text, StringComparison.Ordinal);
 
     private void RewritePlan(string projectId)
     {
@@ -310,7 +425,6 @@ public sealed class ProjectStore
             .ThenBy(p => p.Start)
             .ToList();
 
-        Directory.CreateDirectory(Path.GetDirectoryName(PlanPath(projectId))!);
         WriteAtomic(PlanPath(projectId), new PlanFile { Edits = accepted }.ToJson());
     }
 
@@ -318,13 +432,12 @@ public sealed class ProjectStore
 
     public void SaveBrandKit(string projectId, BrandKit brandKit)
     {
-        Directory.CreateDirectory(BrandKitsDirectory(projectId));
-        WriteAtomic(Path.Combine(BrandKitsDirectory(projectId), brandKit.Id + ".json"), brandKit.ToJson());
+        WriteAtomic(Path.Combine(BrandKitsDirectory(projectId), SafeId(brandKit.Id) + ".json"), brandKit.ToJson());
     }
 
     public BrandKit? LoadBrandKit(string projectId, string brandKitId)
     {
-        var path = Path.Combine(BrandKitsDirectory(projectId), brandKitId + ".json");
+        var path = Path.Combine(BrandKitsDirectory(projectId), SafeId(brandKitId) + ".json");
         return File.Exists(path) ? BrandKit.FromJson(File.ReadAllText(path)) : null;
     }
 
@@ -344,6 +457,33 @@ public sealed class ProjectStore
 
     // ---------------------------------------------------------------- helpers
 
+    private string ProposalPath(string projectId, string proposalId) =>
+        Path.Combine(ProposalsDirectory(projectId), SafeId(proposalId) + ".json");
+
+    /// <summary>
+    /// Ids become folder names and arrive from agents over MCP, so an id that is not a plain
+    /// file name ("..", "a/b", "C:x") is refused before it can point outside the store.
+    /// </summary>
+    private static string SafeId(string id) =>
+        !string.IsNullOrWhiteSpace(id)
+        && id.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.')
+        && !id.StartsWith('.')
+            ? id
+            : throw new ArgumentException($"'{id}' is not a valid id. Ids contain letters, digits, '-', '_' and '.'.", nameof(id));
+
+    /// <summary>One damaged file must not hide every other project, take or proposal from the user.</summary>
+    private static T? ReadOrSkip<T>(Func<T?> read) where T : class
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidDataException or IOException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Writes a file atomically: temp file first, then move over the target. UTF-8 without BOM.</summary>
     internal static void WriteAtomic(string path, string content)
     {
@@ -353,7 +493,7 @@ public sealed class ProjectStore
             Directory.CreateDirectory(directory);
         }
 
-        var temp = path + ".tmp";
+        var temp = $"{path}.{Guid.NewGuid():N}.tmp"; // unique: the app, the CLI and an agent may write at the same time
         File.WriteAllText(temp, content, new System.Text.UTF8Encoding(false));
         File.Move(temp, path, overwrite: true);
     }

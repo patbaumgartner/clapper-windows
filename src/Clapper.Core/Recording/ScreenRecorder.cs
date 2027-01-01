@@ -5,7 +5,7 @@ using Clapper.Core.Runtime;
 namespace Clapper.Core.Recording;
 
 /// <summary>
-/// Records screen (and optionally mic + camera) by driving ffmpeg, and finalizes the result.
+/// Records screen (and optionally microphone and camera) by driving ffmpeg, and finalizes the result.
 ///
 /// Crash safety: the recording is written as a sequence of complete MP4 chunks (ffmpeg's segment
 /// muxer, 15 minutes each by default). A crash, a battery pull or a killed process therefore only
@@ -16,20 +16,24 @@ namespace Clapper.Core.Recording;
 /// </summary>
 public sealed class ScreenRecorder : IDisposable
 {
-    private const int StderrCaptureLimit = 16_384;
+    /// <summary>ffmpeg reports what went wrong last, so only the end of its output is worth keeping.</summary>
+    private const int KeptErrorLines = 40;
+
+    /// <summary>How long a bad device or window title gets to make ffmpeg give up right after the start.</summary>
+    private static readonly TimeSpan StartupGrace = TimeSpan.FromSeconds(1.5);
 
     private readonly IProcessRunner _runner;
     private readonly string _ffmpeg;
     private readonly string _ffprobe;
-    private readonly StringBuilder _stderr = new();
+    private readonly Queue<string> _stderr = new();
     private Process? _process;
     private string? _segmentPattern;
 
     public ScreenRecorder(IProcessRunner? runner = null, string? ffmpegPath = null, string? ffprobePath = null)
     {
         _runner = runner ?? new ProcessRunner();
-        _ffmpeg = ffmpegPath ?? (OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
-        _ffprobe = ffprobePath ?? (OperatingSystem.IsWindows() ? "ffprobe.exe" : "ffprobe");
+        _ffmpeg = ffmpegPath ?? ToolLocator.Ffmpeg;
+        _ffprobe = ffprobePath ?? ToolLocator.Ffprobe;
     }
 
     /// <summary>True while a recording process is running.</summary>
@@ -38,8 +42,14 @@ public sealed class ScreenRecorder : IDisposable
     /// <summary>The chunk output pattern of the running (or last) recording, e.g. <c>...\chunk_%03d.mp4</c>.</summary>
     public string? SegmentPattern => _segmentPattern;
 
-    /// <summary>Starts a recording into <paramref name="takeDirectory"/>. Returns false when ffmpeg could not start.</summary>
-    public bool Start(RecordingSpec spec, string takeDirectory)
+    /// <summary>When the last frame was captured: the moment of the stop request, or of ffmpeg's own exit.</summary>
+    public DateTimeOffset? StoppedAt { get; private set; }
+
+    /// <summary>
+    /// Starts a recording into <paramref name="takeDirectory"/>. Throws with ffmpeg's own explanation
+    /// when it is missing or gives up right away (unknown window, busy camera, no display).
+    /// </summary>
+    public void Start(RecordingSpec spec, string takeDirectory)
     {
         if (IsRecording)
         {
@@ -48,40 +58,62 @@ public sealed class ScreenRecorder : IDisposable
 
         Directory.CreateDirectory(takeDirectory);
         _segmentPattern = Path.Combine(takeDirectory, "chunk_%03d.mp4");
-        var cameraPath = spec.RecordCamera ? Path.Combine(takeDirectory, "camera.mp4") : null;
+        var cameraPath = spec.RecordCamera ? Path.Combine(takeDirectory, "camera_%03d.mp4") : null;
 
         var arguments = RecordingCommandBuilder.BuildRecordArguments(spec, _segmentPattern, cameraPath);
 
-        var startInfo = new ProcessStartInfo
+        lock (_stderr)
         {
-            FileName = _ffmpeg,
-            RedirectStandardInput = true, // "q" stops the recording gracefully
-            RedirectStandardOutput = true,
-            RedirectStandardError = true, // drained continuously so long recordings never block on a full pipe
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-
-        foreach (var argument in arguments)
-        {
-            startInfo.ArgumentList.Add(argument);
+            _stderr.Clear();
         }
 
-        _stderr.Clear();
-        _process = new Process { StartInfo = startInfo, EnableRaisingEvents = false };
-        _process.OutputDataReceived += (_, e) => { /* progress noise; nothing needed from stdout */ };
-        _process.ErrorDataReceived += (_, e) =>
-        {
-            if (e.Data is not null && _stderr.Length < StderrCaptureLimit)
-            {
-                _stderr.AppendLine(e.Data);
-            }
-        };
+        StoppedAt = null;
+        _process?.Dispose();
+        _process = new Process { StartInfo = ProcessRunner.CreateStartInfo(_ffmpeg, arguments) };
+        _process.OutputDataReceived += (_, _) => { };
+        _process.ErrorDataReceived += (_, e) => KeepErrorLine(e.Data);
 
-        _process.Start();
+        ProcessRunner.StartOrExplain(_process);
         _process.BeginOutputReadLine();
-        _process.BeginErrorReadLine();
-        return true;
+        _process.BeginErrorReadLine(); // drained continuously so long recordings never block on a full pipe
+
+        if (_process.WaitForExit(StartupGrace))
+        {
+            _process.WaitForExit();
+            if (_process.ExitCode != 0)
+            {
+                throw new InvalidOperationException($"The recording could not start. ffmpeg says: {ErrorSummary()}");
+            }
+        }
+    }
+
+    /// <summary>The spec with the fastest way of reading the screen that works on this machine.</summary>
+    public RecordingSpec ChooseMethod(RecordingSpec spec) => CaptureProbe.Choose(spec, _runner, _ffmpeg);
+
+    private void KeepErrorLine(string? line)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            return;
+        }
+
+        lock (_stderr)
+        {
+            _stderr.Enqueue(line.Trim());
+            if (_stderr.Count > KeptErrorLines)
+            {
+                _stderr.Dequeue();
+            }
+        }
+    }
+
+    /// <summary>The last things ffmpeg said, without its progress lines.</summary>
+    public string ErrorSummary()
+    {
+        lock (_stderr)
+        {
+            return string.Join(' ', _stderr.Where(l => !l.StartsWith("frame=", StringComparison.Ordinal)).TakeLast(3));
+        }
     }
 
     /// <summary>
@@ -99,32 +131,26 @@ public sealed class ScreenRecorder : IDisposable
         {
             try
             {
+                StoppedAt ??= DateTimeOffset.UtcNow;
                 _process.StandardInput.WriteLine("q");
                 _process.StandardInput.Flush();
             }
-            catch (InvalidOperationException)
+            catch (Exception ex) when (ex is InvalidOperationException or IOException)
             {
                 // stdin already closed; the process is on its way out.
             }
 
             if (!_process.WaitForExit(timeout ?? TimeSpan.FromMinutes(2)))
             {
-                try
-                {
-                    _process.Kill(entireProcessTree: true);
-                }
-                catch (InvalidOperationException)
-                {
-                    // Already gone.
-                }
-
+                ProcessRunner.KillTree(_process);
                 _process.WaitForExit(); // parameterless: also flushes the async output readers
                 return new ProcessResult(-1, string.Empty, "The recording did not stop in time and was killed; earlier chunks are safe.", true);
             }
         }
 
         _process.WaitForExit(); // flush the async output readers
-        return new ProcessResult(_process.ExitCode, string.Empty, _stderr.ToString(), false);
+        StoppedAt ??= _process.ExitTime;
+        return new ProcessResult(_process.ExitCode, string.Empty, ErrorSummary(), false);
     }
 
     /// <summary>Blocks until the recording process exits (its own <c>-t</c> limit, a crash, or an external stop).</summary>
@@ -140,23 +166,15 @@ public sealed class ScreenRecorder : IDisposable
     {
         if (_process is { HasExited: false })
         {
-            try
-            {
-                _process.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException)
-            {
-                // Already gone.
-            }
-
+            ProcessRunner.KillTree(_process);
             _process.WaitForExit(5000);
         }
     }
 
     /// <summary>All recording chunks in <paramref name="takeDirectory"/>, in order.</summary>
-    public static IReadOnlyList<string> ListChunks(string takeDirectory) =>
+    public static IReadOnlyList<string> ListChunks(string takeDirectory, string prefix = "chunk") =>
         Directory.Exists(takeDirectory)
-            ? [.. Directory.EnumerateFiles(takeDirectory, "chunk_*.mp4").OrderBy(f => f, StringComparer.Ordinal)]
+            ? [.. Directory.EnumerateFiles(takeDirectory, prefix + "_*.mp4").OrderBy(f => f, StringComparer.Ordinal)]
             : [];
 
     /// <summary>
@@ -167,9 +185,9 @@ public sealed class ScreenRecorder : IDisposable
     /// (its MP4 header was never closed), so it is probed and skipped — every chunk before it is
     /// a complete file and makes it into the final video.
     /// </summary>
-    public ProcessResult Finalize(string takeDirectory, string outputPath)
+    public ProcessResult Finalize(string takeDirectory, string outputPath, string prefix = "chunk")
     {
-        var chunks = ListChunks(takeDirectory);
+        var chunks = ListChunks(takeDirectory, prefix);
         if (chunks.Count == 0)
         {
             return new ProcessResult(1, string.Empty, "No recording chunks found — nothing was recorded.", false);
@@ -215,9 +233,22 @@ public sealed class ScreenRecorder : IDisposable
         return result.Success;
     }
 
-    /// <summary>Lists the machine's DirectShow cameras and microphones. Empty when none exist.</summary>
-    public IReadOnlyList<DshowDevice> ListDevices()
+    /// <summary>Lists the machine's cameras and microphones. Empty when none exist.</summary>
+    public IReadOnlyList<CaptureDevice> ListDevices()
     {
+        if (OperatingSystem.IsLinux())
+        {
+            return [
+                new CaptureDevice("default", IsVideo: false), // PulseAudio and PipeWire both answer to this name
+                .. Directory.EnumerateFiles("/dev", "video*").Order(StringComparer.Ordinal).Select(path => new CaptureDevice(path, IsVideo: true)),
+            ];
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            return [];
+        }
+
         // -list_devices exits non-zero by design ("Error opening input file dummy"); the devices are in stderr.
         var result = _runner.Run(_ffmpeg, RecordingCommandBuilder.BuildDeviceListArguments(), timeout: TimeSpan.FromSeconds(30));
         return RecordingCommandBuilder.ParseDeviceList(result.StdErr);

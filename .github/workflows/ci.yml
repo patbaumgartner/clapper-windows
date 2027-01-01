@@ -9,55 +9,76 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces the older run. Runs on main always finish: stopping one
+# between deleting the old snapshot and publishing the new one would leave no snapshot at all.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build-and-test:
-    name: Build & test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
+  test:
+    uses: ./.github/workflows/test.yml
+
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Install ffmpeg (Linux)
-        if: runner.os == 'Linux'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: version
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          base=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+          echo "version=$base-snapshot.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
 
-      - name: Install ffmpeg (Windows)
-        if: runner.os == 'Windows'
-        run: choco install ffmpeg --no-progress -y
+  package:
+    needs: version
+    uses: ./.github/workflows/package.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      label: snapshot
 
-      - name: Verify ffmpeg (needed by the demo end-to-end test)
-        run: ffmpeg -version
-        shell: bash
-
-      - name: Restore
-        run: dotnet restore Clapper.slnx
-
-      - name: Build (warnings are errors)
-        run: dotnet build Clapper.slnx -c Release --no-restore
-
-      - name: Test
-        run: dotnet test Clapper.slnx -c Release --no-build --logger "trx;LogFileName=results.trx"
-        # The WPF app has no tests; Clapper.App.csproj has IsTestProject unset so dotnet test skips it.
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+  snapshot:
+    name: Publish snapshot
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, version, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: test-results-${{ matrix.os == 'ubuntu-latest' && 'linux' || 'windows' }}
-          path: '**/TestResults/*.trx'
-          if-no-files-found: ignore
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+
+      - name: Write checksums
+        working-directory: dist
+        run: sha256sum -- * > SHA256SUMS.txt
+
+      # There is only ever one snapshot. By now the new files are built and tested, so the old one can go.
+      - name: Delete the previous snapshot
+        run: |
+          if gh release view snapshot > /dev/null 2>&1; then
+            gh release delete snapshot --yes
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/snapshot" > /dev/null 2>&1; then
+            gh api --method DELETE "repos/$GH_REPO/git/refs/tags/snapshot"
+          fi
+
+      - name: Publish the new snapshot
+        run: |
+          cat > notes.md <<END
+          The current state of the main branch, rebuilt with every change ($GITHUB_SHA).
+
+          It passed all tests but is not a release.
+          For daily use, get the [latest release](https://github.com/$GH_REPO/releases/latest).
+          END
+          gh release create snapshot dist/* --prerelease --latest=false \
+            --target "$GITHUB_SHA" --title "Snapshot $VERSION" --notes-file notes.md

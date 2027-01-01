@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Clapper.Core.Domain;
 using Clapper.Core.Editing;
 using Clapper.Core.Runtime;
@@ -10,7 +12,8 @@ namespace Clapper.Core.Export;
 /// <param name="Width">Video width in pixels, 0 when there is no video stream.</param>
 /// <param name="Height">Video height in pixels, 0 when there is no video stream.</param>
 /// <param name="HasAudio">True when the file has an audio stream.</param>
-public readonly record struct VideoInfo(double? DurationSeconds, int Width, int Height, bool HasAudio);
+/// <param name="ColorSpace">Color matrix as ffprobe names it ("bt709", "smpte170m"), or null when the file does not say.</param>
+public readonly record struct VideoInfo(double? DurationSeconds, int Width, int Height, bool HasAudio, string? ColorSpace = null);
 
 /// <summary>
 /// Runs the real export: probe the source, build the ffmpeg command, run it.
@@ -26,18 +29,12 @@ public sealed class FfmpegExporter
     public FfmpegExporter(IProcessRunner runner, string? ffmpegPath = null, string? ffprobePath = null)
     {
         _runner = runner ?? throw new ArgumentNullException(nameof(runner));
-        _ffmpeg = ffmpegPath ?? DefaultFfmpegPath();
-        _ffprobe = ffprobePath ?? DefaultFfprobePath();
+        _ffmpeg = ffmpegPath ?? ToolLocator.Ffmpeg;
+        _ffprobe = ffprobePath ?? ToolLocator.Ffprobe;
     }
 
     /// <summary>Path of the ffmpeg executable to use.</summary>
     public string FfmpegPath => _ffmpeg;
-
-    private static string DefaultFfmpegPath() =>
-        OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
-
-    private static string DefaultFfprobePath() =>
-        OperatingSystem.IsWindows() ? "ffprobe.exe" : "ffprobe";
 
     /// <summary>Reads duration, resolution and audio presence from a media file.</summary>
     public VideoInfo Probe(string mediaPath)
@@ -59,6 +56,7 @@ public sealed class FfmpegExporter
         var width = 0;
         var height = 0;
         var hasAudio = false;
+        string? colorSpace = null;
 
         if (root.TryGetProperty("streams", out var streams) && streams.ValueKind == JsonValueKind.Array)
         {
@@ -69,6 +67,7 @@ public sealed class FfmpegExporter
                 {
                     width = stream.TryGetProperty("width", out var w) ? w.GetInt32() : 0;
                     height = stream.TryGetProperty("height", out var h) ? h.GetInt32() : 0;
+                    colorSpace = stream.TryGetProperty("color_space", out var space) ? space.GetString() : null;
                 }
                 else if (codecType == "audio")
                 {
@@ -81,38 +80,111 @@ public sealed class FfmpegExporter
         if (root.TryGetProperty("format", out var format)
             && format.TryGetProperty("duration", out var durationElement)
             && durationElement.ValueKind == JsonValueKind.String
-            && double.TryParse(durationElement.GetString(), System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+            && double.TryParse(durationElement.GetString(), CultureInfo.InvariantCulture, out var parsed))
         {
             duration = parsed;
         }
 
-        return new VideoInfo(duration, width, height, hasAudio);
+        return new VideoInfo(duration, width, height, hasAudio, colorSpace);
     }
 
     /// <summary>
-    /// Renders the plan into <paramref name="outputPath"/>.
+    /// Renders a plan. The file appears under its final name only when it is complete: a canceled or
+    /// failed render never leaves something that looks like a finished export.
     /// </summary>
+    /// <param name="request">What to render.</param>
+    /// <param name="progress">Receives the finished share of the video, 0 to 1.</param>
+    /// <param name="cancellationToken">Stops ffmpeg and removes the partial file.</param>
     /// <returns>The ffmpeg exit result; check <see cref="ProcessResult.Success"/>.</returns>
-    public ProcessResult Export(
-        string inputPath,
-        IReadOnlyList<RenderSegment> segments,
-        ExportProfile profile,
-        string outputPath,
-        VideoInfo source,
-        TimeSpan? timeout = null,
-        IReadOnlyList<EditProposal>? titles = null,
-        BrandKit? brandKit = null)
+    public ProcessResult Export(RenderRequest request, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
-        var sourceWidth = source.Width > 0 ? source.Width : 1920;
-        var sourceHeight = source.Height > 0 ? source.Height : 1080;
+        EnsureOutputDirectory(request.OutputPath);
 
-        EnsureOutputDirectory(outputPath);
+        var partialPath = Path.Combine(
+            Path.GetDirectoryName(Path.GetFullPath(request.OutputPath))!,
+            $".{Path.GetFileNameWithoutExtension(request.OutputPath)}.partial.{request.Profile.Format}");
+        var arguments = FfmpegCommandBuilder.BuildExportArguments(request with { OutputPath = partialPath }).ToList();
+        var scriptPath = MoveLongFilterToFile(arguments);
+        arguments.InsertRange(0, ["-hide_banner", "-nostats", "-progress", "pipe:1"]);
 
-        var arguments = FfmpegCommandBuilder.BuildExportArguments(
-            inputPath, segments, profile, outputPath, sourceWidth, sourceHeight, source.HasAudio, titles, brandKit);
+        var duration = request.Segments.Sum(s => s.OutputDuration);
+        try
+        {
+            var result = _runner.Run(_ffmpeg, arguments,
+                timeout: TimeSpan.FromSeconds(Math.Max(7200, duration * 20)),
+                onOutputLine: line => ReportProgress(line, duration, progress),
+                cancellationToken: cancellationToken);
 
-        var exportTimeout = timeout ?? TimeSpan.FromHours(2);
-        return _runner.Run(_ffmpeg, arguments, timeout: exportTimeout);
+            if (result.Success)
+            {
+                File.Move(partialPath, request.OutputPath, overwrite: true);
+            }
+
+            return result;
+        }
+        finally
+        {
+            File.Delete(partialPath);
+            if (scriptPath is not null)
+            {
+                File.Delete(scriptPath);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Windows refuses command lines over 32,767 characters, which a long tutorial with a few
+    /// hundred cuts reaches. Beyond a safe size the filter graph goes into a file instead.
+    /// </summary>
+    private string? MoveLongFilterToFile(List<string> arguments)
+    {
+        const int safeLength = 20_000;
+        var index = arguments.IndexOf("-filter_complex");
+        if (arguments[index + 1].Length < safeLength)
+        {
+            return null;
+        }
+
+        var path = Path.Combine(Path.GetTempPath(), $"clapper-filter-{Guid.NewGuid():N}.txt");
+        File.WriteAllText(path, arguments[index + 1]);
+
+        // ffmpeg 7 introduced the "-/option file" form; later releases removed the old script option.
+        arguments[index] = MajorVersion() is < 7 ? "-filter_complex_script" : "-/filter_complex";
+        arguments[index + 1] = path;
+        return path;
+    }
+
+    /// <summary>First line of <c>ffmpeg -version</c>, for diagnostics.</summary>
+    public string Version()
+    {
+        var result = _runner.Run(_ffmpeg, ["-version"], timeout: TimeSpan.FromSeconds(30));
+        return result.StdOut.Split('\n')[0].Trim();
+    }
+
+    /// <summary>True when this ffmpeg can draw titles and burned-in captions. Some builds leave that out.</summary>
+    public bool CanDrawText()
+    {
+        var filters = _runner.Run(_ffmpeg, ["-hide_banner", "-filters"], timeout: TimeSpan.FromSeconds(30)).StdOut;
+        return filters.Contains(" drawtext ", StringComparison.Ordinal) && filters.Contains(" subtitles ", StringComparison.Ordinal);
+    }
+
+    /// <summary>The release number, or null for development builds ("N-118896-g…"), which are always recent.</summary>
+    private int? MajorVersion()
+    {
+        var match = Regex.Match(Version(), @"^ffmpeg version n?(\d+)\.");
+        return match.Success ? int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+    }
+
+    private static void ReportProgress(string line, double duration, IProgress<double>? progress)
+    {
+        const string key = "out_time_us=";
+        if (progress is not null
+            && duration > 0
+            && line.StartsWith(key, StringComparison.Ordinal)
+            && long.TryParse(line.AsSpan(key.Length), CultureInfo.InvariantCulture, out var microseconds))
+        {
+            progress.Report(Math.Clamp(microseconds / 1_000_000.0 / duration, 0, 1));
+        }
     }
 
     /// <summary>
@@ -141,15 +213,16 @@ public sealed class FfmpegExporter
     public static IReadOnlyList<string> BuildFrameArguments(string videoPath, double time, string outputPath) =>
     [
         "-y",
-        "-ss", time.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
+        "-ss", time.ToString("0.###", CultureInfo.InvariantCulture),
         "-i", videoPath,
-        "-frames:v", "1",
+        "-frames:v", "1", "-update", "1",
         outputPath,
     ];
 
     /// <summary>Writes one frame of the video to a PNG file.</summary>
     public ProcessResult ExtractFrame(string videoPath, double time, string outputPath, TimeSpan? timeout = null)
     {
+        ExportService.RequireExtension(outputPath, "png");
         EnsureOutputDirectory(outputPath);
         return _runner.Run(_ffmpeg, BuildFrameArguments(videoPath, time, outputPath), timeout: timeout ?? TimeSpan.FromMinutes(2));
     }

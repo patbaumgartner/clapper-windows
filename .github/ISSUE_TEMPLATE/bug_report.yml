@@ -48,10 +48,17 @@ body:
     id: version
     attributes:
       label: Clapper version / commit
-      description: Output of `clapper version`, or the commit hash.
-      placeholder: 0.1.0
+      description: Output of `clapper --version`, or the commit hash.
+      placeholder: 0.3.0
     validations:
       required: true
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `clapper doctor`
+      description: Says which ffmpeg, screen and tools Clapper found. Leave it out if you do not have the command line.
+      render: text
 
   - type: textarea
     id: logs

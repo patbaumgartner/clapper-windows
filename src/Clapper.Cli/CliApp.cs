@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using Clapper.Core.Domain;
 using Clapper.Core.Editing;
 using Clapper.Core.Export;
@@ -17,7 +18,9 @@ namespace Clapper.Cli;
 /// </summary>
 public static class CliApp
 {
-    public const string Version = "0.2.0";
+    /// <summary>The full version, "0.3.0-snapshot.12" included, without the commit hash the SDK appends.</summary>
+    public static string Version { get; } = typeof(CliApp).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
     public static int Run(string[] args, TextWriter stdout, TextWriter stderr)
     {
@@ -25,6 +28,12 @@ public static class CliApp
         {
             PrintHelp(stdout);
             return args.Length == 0 ? 1 : 0;
+        }
+
+        if (args.Contains("--help") || args.Contains("-h"))
+        {
+            PrintHelp(stdout); // "clapper record --help" must explain, not record
+            return 0;
         }
 
         if (args[0] is "-v" or "--version" or "version")
@@ -40,11 +49,16 @@ public static class CliApp
                 "new" => New(args[1..], stdout),
                 "list" => List(args[1..], stdout),
                 "info" => Info(args[1..], stdout),
-                "demo" => Demo(args[1..], stdout, stderr),
+                "demo" => Demo(args[1..], stdout),
                 "add" => Add(args[1..], stdout),
                 "record" => Record(args[1..], stdout, stderr),
-                "rough-cut" => RoughCut(args[1..], stdout, stderr),
+                "rough-cut" => RoughCut(args[1..], stdout),
                 "proposals" => Proposals(args[1..], stdout),
+                "captions" => Captions(args[1..], stdout),
+                "recover" => Recover(args[1..], stdout, stderr),
+                "delete" => Delete(args[1..], stdout, stderr),
+                "devices" => Devices(args[1..], stdout),
+                "doctor" => Doctor.Run(Options.Parse(args[1..]), stdout),
                 "accept" => Decide(args[1..], stdout, EditStatus.Accepted, "accept"),
                 "reject" => Decide(args[1..], stdout, EditStatus.Rejected, "reject"),
                 "undo" => Decide(args[1..], stdout, EditStatus.Proposed, "undo"),
@@ -53,10 +67,10 @@ public static class CliApp
                 "chapters" => Chapters(args[1..], stdout),
                 "brandkit" => BrandKit(args[1..], stdout),
                 "export" => Export(args[1..], stdout, stderr),
-                "transcribe" => Transcribe(args[1..], stdout, stderr),
-                "ingest" => Ingest(args[1..], stdout, stderr),
-                "log" => Log(args[1..], stdout, stderr),
-                "mcp" => Mcp(args[1..], stdout),
+                "transcribe" => Transcribe(args[1..], stdout),
+                "ingest" => Ingest(args[1..], stdout),
+                "log" => Log(args[1..], stdout),
+                "mcp" => Mcp(args[1..]),
                 _ => Unknown(args[0], stderr),
             };
         }
@@ -108,7 +122,7 @@ public static class CliApp
         var projectId = options.RequirePositional(0, "info <projectId>");
         var store = StoreFor(options);
 
-        var project = store.LoadProject(projectId) ?? throw new InvalidOperationException($"Project '{projectId}' not found.");
+        var project = RequireProject(store, projectId);
         var takes = store.ListTakes(project.Id);
         var stats = ProjectStats.Compute(takes, store.ListProposals(project.Id));
 
@@ -136,47 +150,15 @@ public static class CliApp
         var projectId = options.RequirePositional(0, "add <projectId>");
         var store = StoreFor(options);
 
-        var project = store.LoadProject(projectId) ?? throw new InvalidOperationException($"Project '{projectId}' not found.");
+        var project = RequireProject(store, projectId);
 
         var videoSource = options.Value("video")
             ?? (options.Positional.Count > 1 ? options.Positional[1] : null)
             ?? throw new InvalidOperationException("Usage: clapper add <projectId> --video <path> [--title <t>] [--camera <path>]");
-        if (!File.Exists(videoSource))
-        {
-            throw new InvalidOperationException($"Video file not found: {videoSource}");
-        }
 
-        var title = options.Value("title") ?? Path.GetFileNameWithoutExtension(videoSource);
-        var take = store.CreateTake(project.Id, title);
-        var takeDirectory = store.TakeDirectory(project.Id, take.Id);
+        var take = TakeImporter.Import(store, ExporterFor(options), project.Id, videoSource, options.Value("title"), options.Value("camera"));
 
-        // Copy, never move: the original file stays where it is.
-        var videoPath = Path.Combine(takeDirectory, "video.mp4");
-        File.Copy(videoSource, videoPath, overwrite: true);
-
-        var exporter = new FfmpegExporter(new ProcessRunner(), options.Value("ffmpeg"), options.Value("ffprobe"));
-        var source = exporter.Probe(videoPath);
-
-        take.VideoFile = "video.mp4";
-        take.DurationSeconds = source.DurationSeconds ?? 0;
-        take.SourceWidth = source.Width;
-        take.SourceHeight = source.Height;
-        take.HasAudio = source.HasAudio;
-
-        if (options.Value("camera") is { } cameraSource)
-        {
-            if (!File.Exists(cameraSource))
-            {
-                throw new InvalidOperationException($"Camera file not found: {cameraSource}");
-            }
-
-            File.Copy(cameraSource, Path.Combine(takeDirectory, "camera.mp4"), overwrite: true);
-            take.CameraFile = "camera.mp4";
-        }
-
-        store.SaveTake(project.Id, take);
-
-        stdout.WriteLine($"Added take {take.Id} to '{project.Name}': {take.DurationSeconds:0.0}s at {source.Width}x{source.Height} ({(source.HasAudio ? "with audio" : "no audio")}).");
+        stdout.WriteLine($"Added take {take.Id} to '{project.Name}': {take.DurationSeconds:0.0}s at {take.SourceWidth}x{take.SourceHeight} ({(take.HasAudio ? "with audio" : "no audio")}).");
         stdout.WriteLine($"Next: clapper rough-cut {project.Id} --take {take.Id}");
         return 0;
     }
@@ -187,29 +169,23 @@ public static class CliApp
         var projectId = options.RequirePositional(0, "record <projectId>");
         var store = StoreFor(options);
 
-        var ffmpeg = options.Value("ffmpeg") ?? "ffmpeg";
-        var runner = new ProcessRunner();
-        var service = new RecordingService(
-            store,
-            new ScreenRecorder(runner, ffmpeg),
-            new FfmpegExporter(runner, ffmpeg, options.Value("ffprobe") ?? "ffprobe"));
+        using var service = RecorderFor(options, store);
 
         var testPattern = options.Has("test-pattern");
         var spec = new RecordingSpec
         {
-            RecordScreen = !options.Has("no-screen"),
             WindowTitle = options.Value("window"),
+            Region = testPattern ? null : ResolveRegion(options),
             TestPattern = testPattern,
-            RecordMic = options.Has("mic"),
+            RecordMic = options.Has("mic") || options.Has("mic-device"),
             MicDevice = options.Value("mic-device"),
-            RecordCamera = options.Has("camera"),
+            RecordCamera = options.Has("camera") || options.Has("camera-device"),
             CameraDevice = options.Value("camera-device"),
-            SegmentSeconds = options.Value("segment-seconds") is { } segmentText
-                ? int.Parse(segmentText, CultureInfo.InvariantCulture)
-                : 900,
-            MaxDurationSeconds = options.Value("duration") is { } durationText
-                ? double.Parse(durationText, CultureInfo.InvariantCulture)
-                : null,
+            LogActivity = !options.Has("no-activity"),
+            LogClickPositions = options.Has("track-clicks"),
+            Framerate = (int)(options.Number("fps") ?? 30),
+            SegmentSeconds = (int)(options.Number("segment-seconds") ?? 900),
+            MaxDurationSeconds = options.Number("duration"),
         };
 
         var title = options.Value("title") ?? $"Take {DateTimeOffset.Now:yyyy-MM-dd HH:mm}";
@@ -224,7 +200,7 @@ public static class CliApp
         }
         catch (InvalidOperationException ex)
         {
-            stderr.WriteLine(ex.Message);
+            stderr.WriteLine($"error: {ex.Message}");
             return 1;
         }
 
@@ -267,31 +243,123 @@ public static class CliApp
             stdout.WriteLine($"Camera: {outcome.CameraPath}");
         }
 
-        stdout.WriteLine($"Next: clapper transcribe {projectId} --take {takeId}, then clapper rough-cut {projectId}");
+        var ingested = EventIngest.Run(store, projectId, store.LoadTake(projectId, takeId)!);
+        if (ingested.Added > 0)
+        {
+            stdout.WriteLine($"Event log: added {ingested.Added} event(s) from your shell and editor.");
+        }
+
+        stdout.WriteLine($"Next: clapper transcribe {projectId} --take {takeId}, then clapper rough-cut {projectId} --take {takeId}");
+        return 0;
+    }
+
+    private static CaptureRegion? ResolveRegion(Options options)
+    {
+        var displays = Displays.All();
+        var choice = options.Value("monitor");
+        if (choice is null)
+        {
+            return displays.Count > 0 ? displays[0].Region : null;
+        }
+
+        if (string.Equals(choice, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return displays.FirstOrDefault(d => d.Number.ToString(CultureInfo.InvariantCulture) == choice)?.Region
+            ?? throw new InvalidOperationException($"No monitor '{choice}'. See them with: clapper devices");
+    }
+
+    private static int Devices(string[] args, TextWriter stdout)
+    {
+        var options = Options.Parse(args);
+        foreach (var display in Displays.All())
+        {
+            stdout.WriteLine($"monitor     {display.Number}  {display.Region.Width}x{display.Region.Height}{(display.IsPrimary ? "  (default)" : string.Empty)}");
+        }
+
+        using var service = RecorderFor(options, StoreFor(options));
+        foreach (var device in service.ListDevices())
+        {
+            stdout.WriteLine($"{(device.IsVideo ? "camera    " : "microphone")}  \"{device.Name}\"");
+        }
+
+        stdout.WriteLine();
+        stdout.WriteLine("Use them with: clapper record <projectId> --monitor 1 --mic-device \"…\" --camera-device \"…\"");
+        return 0;
+    }
+
+    private static int Recover(string[] args, TextWriter stdout, TextWriter stderr)
+    {
+        var options = Options.Parse(args);
+        var projectId = options.RequirePositional(0, "recover <projectId>");
+        var store = StoreFor(options);
+        RequireProject(store, projectId);
+
+        // Asking for it by hand means nothing is recording any more, so there is no need to wait.
+        var interrupted = RecordingService.FindInterrupted(store, projectId, quietFor: TimeSpan.Zero);
+        if (interrupted.Count == 0)
+        {
+            stdout.WriteLine("Nothing to recover: every recording in this project is complete.");
+            return 0;
+        }
+
+        using var service = RecorderFor(options, store);
+        var failed = 0;
+        foreach (var take in interrupted)
+        {
+            var outcome = service.Finish(projectId, take.Id);
+            if (outcome.Success)
+            {
+                stdout.WriteLine($"Recovered {take.Id} \"{take.Title}\": {outcome.DurationSeconds:0.0}s.");
+            }
+            else
+            {
+                failed++;
+                stderr.WriteLine($"Could not recover {take.Id}: {outcome.Error}");
+            }
+        }
+
+        return failed == 0 ? 0 : 1;
+    }
+
+    private static int Delete(string[] args, TextWriter stdout, TextWriter stderr)
+    {
+        var options = Options.Parse(args);
+        var projectId = options.RequirePositional(0, "delete <projectId> [--take <id>] --yes");
+        var store = StoreFor(options);
+        var project = RequireProject(store, projectId);
+        var take = options.Value("take") is { } takeId ? ResolveTake(store, project, takeId) : null;
+        var what = take is null ? $"project '{project.Name}' with all its takes and exports" : $"take '{take.Title}'";
+
+        if (!options.Has("yes"))
+        {
+            stderr.WriteLine($"This deletes {what} for good. Add --yes to do it.");
+            return 1;
+        }
+
+        if (take is null)
+        {
+            store.DeleteProject(project.Id);
+        }
+        else
+        {
+            store.DeleteTake(project.Id, take.Id);
+        }
+
+        stdout.WriteLine($"Deleted {what}.");
         return 0;
     }
 
     // ---------------------------------------------------------------- demo and editing
 
-    private static int Demo(string[] args, TextWriter stdout, TextWriter stderr)
+    private static int Demo(string[] args, TextWriter stdout)
     {
         var options = Options.Parse(args);
         var store = StoreFor(options);
 
-        var ffmpeg = options.Value("ffmpeg") ?? "ffmpeg";
-        var ffprobe = options.Value("ffprobe") ?? "ffprobe";
-        var runner = new ProcessRunner();
-
-        // Is ffmpeg available? The demo needs it to synthesize a video and render the export.
-        var probe = runner.Run(ffmpeg, ["-version"], timeout: TimeSpan.FromSeconds(30));
-        if (!probe.Success)
-        {
-            stderr.WriteLine("The demo needs ffmpeg on PATH (or pass --ffmpeg). See https://ffmpeg.org/download.html");
-            return 1;
-        }
-
-        var exporter = new FfmpegExporter(runner, ffmpeg, ffprobe);
-        var result = DemoProject.Create(store, exporter, runner, stdout);
+        var result = DemoProject.Create(store, ExporterFor(options), new ProcessRunner(), stdout);
 
         stdout.WriteLine();
         stdout.WriteLine($"Open the project:            {store.ProjectDirectory(result.ProjectId)}");
@@ -300,23 +368,17 @@ public static class CliApp
         return 0;
     }
 
-    private static int RoughCut(string[] args, TextWriter stdout, TextWriter stderr)
+    private static int RoughCut(string[] args, TextWriter stdout)
     {
         var options = Options.Parse(args);
         var projectId = options.RequirePositional(0, "rough-cut <projectId>");
         var store = StoreFor(options);
 
-        var project = store.LoadProject(projectId) ?? throw new InvalidOperationException($"Project '{projectId}' not found.");
+        var project = RequireProject(store, projectId);
         var take = ResolveTake(store, project, options.Value("take"));
 
-        // A transcript is optional: without one, the engine still proposes from the event log
-        // (chapter markers, flagged retakes, build speed-ups). Transcribe for the full pass.
-        var transcript = store.LoadTranscript(project.Id, take.Id) ?? new Transcript();
+        var proposals = RoughCutEngine.Run(store, project.Id, take);
         var hasTranscript = store.LoadTranscript(project.Id, take.Id) is not null;
-        var events = store.LoadEvents(project.Id, take.Id);
-
-        var proposals = RoughCutEngine.Propose(take.Id, transcript, events, take.DurationSeconds);
-        store.ReplaceProposals(project.Id, take.Id, proposals);
 
         var autoApprove = options.Has("auto-approve");
         if (autoApprove)
@@ -327,8 +389,8 @@ public static class CliApp
             }
         }
 
-        var saved = proposals.Where(p => p.Kind == EditKind.Cut).Sum(p => p.End - p.Start);
-        stdout.WriteLine($"Rough cut found {proposals.Count} proposal(s), saving about {saved:0.0}s of source time.");
+        var saved = ProjectStats.SavedSeconds(proposals);
+        stdout.WriteLine($"Rough cut found {proposals.Count} proposal(s), saving about {saved:0.0}s.");
         foreach (var proposal in proposals)
         {
             stdout.WriteLine($"  {proposal.Id}  {proposal.Kind,-8} {proposal.Start,7:0.0}s–{proposal.End,7:0.0}s  {proposal.Reason}");
@@ -353,7 +415,7 @@ public static class CliApp
         var projectId = options.RequirePositional(0, "proposals <projectId>");
         var store = StoreFor(options);
 
-        var project = store.LoadProject(projectId) ?? throw new InvalidOperationException($"Project '{projectId}' not found.");
+        var project = RequireProject(store, projectId);
 
         EditStatus? status = null;
         if (options.Value("status") is { } statusText)
@@ -392,24 +454,41 @@ public static class CliApp
     private static int Decide(string[] args, TextWriter stdout, EditStatus status, string verb)
     {
         var options = Options.Parse(args);
-        var projectId = options.RequirePositional(0, $"{verb} <projectId> <proposalId>");
-        var proposalId = options.RequirePositional(1, $"{verb} <projectId> <proposalId>");
+        var usage = $"{verb} <projectId> <proposalId>... | {verb} <projectId> --all [--take <id>]";
+        var projectId = options.RequirePositional(0, usage);
         var store = StoreFor(options);
+        var project = RequireProject(store, projectId);
 
-        var project = store.LoadProject(projectId) ?? throw new InvalidOperationException($"Project '{projectId}' not found.");
-        var proposal = store.LoadProposal(project.Id, proposalId)
-            ?? throw new InvalidOperationException($"Proposal '{proposalId}' not found. List them with: clapper proposals {project.Id}");
+        var ids = options.Has("all")
+            ? store.ListProposals(project.Id)
+                .Where(p => status == EditStatus.Proposed ? p.Status != EditStatus.Proposed : p.Status == EditStatus.Proposed)
+                .Where(p => options.Value("take") is not { } takeId || p.TakeId == takeId)
+                .Select(p => p.Id)
+                .ToList()
+            : [.. options.Positional.Skip(1), .. options.Value("id") is { } id ? new[] { id } : []];
 
-        store.SetProposalStatus(project.Id, proposalId, status);
-
-        var acceptedCount = store.ListProposals(project.Id, EditStatus.Accepted).Count;
-        stdout.WriteLine(status switch
+        if (ids.Count == 0)
         {
-            EditStatus.Accepted => $"Accepted {proposal.Id} ({proposal.Kind}: {proposal.Reason}). The render plan now has {acceptedCount} edit(s).",
-            EditStatus.Rejected => $"Rejected {proposal.Id} ({proposal.Kind}: {proposal.Reason}). It will never be rendered.",
-            _ => $"Undid the decision on {proposal.Id} — it is proposed again.",
-        });
+            stdout.WriteLine(options.Has("all") ? "Nothing to decide." : $"Usage: {usage}");
+            return options.Has("all") ? 0 : 1;
+        }
 
+        // Look everything up first, so a typo in the last id does not leave half of them decided.
+        var proposals = ids.Select(proposalId => store.LoadProposal(project.Id, proposalId)
+            ?? throw new InvalidOperationException($"Proposal '{proposalId}' not found. List them with: clapper proposals {project.Id}")).ToList();
+
+        foreach (var proposal in proposals)
+        {
+            store.SetProposalStatus(project.Id, proposal.Id, status);
+            stdout.WriteLine(status switch
+            {
+                EditStatus.Accepted => $"Accepted {proposal.Id} ({proposal.Kind}: {proposal.Reason}).",
+                EditStatus.Rejected => $"Rejected {proposal.Id} ({proposal.Kind}: {proposal.Reason}). It will never be rendered.",
+                _ => $"Undid the decision on {proposal.Id} — it is proposed again.",
+            });
+        }
+
+        stdout.WriteLine($"The render plan now has {store.LoadPlan(project.Id).Count} edit(s).");
         return 0;
     }
 
@@ -421,7 +500,7 @@ public static class CliApp
         var projectId = options.RequirePositional(0, "events <projectId>");
         var store = StoreFor(options);
 
-        var project = store.LoadProject(projectId) ?? throw new InvalidOperationException($"Project '{projectId}' not found.");
+        var project = RequireProject(store, projectId);
         var take = ResolveTake(store, project, options.Value("take"));
 
         var events = store.LoadEvents(project.Id, take.Id);
@@ -436,15 +515,13 @@ public static class CliApp
             events = events.Where(e => e.Kind == kind).ToList();
         }
 
-        if (options.Value("since") is { } sinceText)
+        if (options.Number("since") is { } since)
         {
-            var since = double.Parse(sinceText, CultureInfo.InvariantCulture);
             events = events.Where(e => e.T >= since).ToList();
         }
 
-        if (options.Value("until") is { } untilText)
+        if (options.Number("until") is { } until)
         {
-            var until = double.Parse(untilText, CultureInfo.InvariantCulture);
             events = events.Where(e => e.T < until).ToList();
         }
 
@@ -465,6 +542,7 @@ public static class CliApp
             if (e.File is not null) parts.Add($"file={e.File}" + (e.Line is { } line ? $":{line}" : string.Empty));
             if (e.CharCount is { } chars) parts.Add($"typed={chars}");
             if (e.Count is { } count) parts.Add($"clicks={count}");
+            if (e is { X: { } x, Y: { } y }) parts.Add($"at={x:0.00},{y:0.00}");
             if (e.Label is not null) parts.Add($"label={e.Label}" + (e.Text is not null ? $"/{e.Text}" : string.Empty));
             if (e.Text is not null && e.Label is null) parts.Add($"\"{e.Text}\"");
             stdout.WriteLine(string.Join(' ', parts));
@@ -479,19 +557,17 @@ public static class CliApp
         var projectId = options.RequirePositional(0, "frame <projectId>");
         var store = StoreFor(options);
 
-        var project = store.LoadProject(projectId) ?? throw new InvalidOperationException($"Project '{projectId}' not found.");
+        var project = RequireProject(store, projectId);
         var take = ResolveTake(store, project, options.Value("take"));
 
         var videoPath = ExportService.ResolveVideoPath(store, project, take);
-        var time = options.Value("time") is { } timeText
-            ? double.Parse(timeText, CultureInfo.InvariantCulture)
-            : throw new InvalidOperationException("frame needs --time <seconds>. Example: clapper frame <projectId> --time 12.5");
+        var time = options.Number("time")
+            ?? throw new InvalidOperationException("frame needs --time <seconds>. Example: clapper frame <projectId> --time 12.5");
 
         var outputPath = options.Value("out")
             ?? Path.Combine(Path.GetDirectoryName(videoPath)!, $"frame-{time:0.0}s.png".Replace(',', '.'));
 
-        var exporter = new FfmpegExporter(new ProcessRunner(), options.Value("ffmpeg"), options.Value("ffprobe"));
-        var result = exporter.ExtractFrame(videoPath, time, outputPath);
+        var result = ExporterFor(options).ExtractFrame(videoPath, time, outputPath);
         if (!result.Success)
         {
             stderr.WriteLine($"ffmpeg failed (exit {result.ExitCode}):");
@@ -509,7 +585,7 @@ public static class CliApp
         var projectId = options.RequirePositional(0, "chapters <projectId>");
         var store = StoreFor(options);
 
-        var project = store.LoadProject(projectId) ?? throw new InvalidOperationException($"Project '{projectId}' not found.");
+        var project = RequireProject(store, projectId);
         var take = ResolveTake(store, project, options.Value("take"));
 
         var chapters = ExportService.PreviewChapters(store, project.Id, take.Id);
@@ -543,6 +619,35 @@ public static class CliApp
         return 0;
     }
 
+    private static int Captions(string[] args, TextWriter stdout)
+    {
+        var options = Options.Parse(args);
+        var projectId = options.RequirePositional(0, "captions <projectId> [--take <id>] [--vtt] [--out <file>]");
+        var store = StoreFor(options);
+        var project = RequireProject(store, projectId);
+        var take = ResolveTake(store, project, options.Value("take"));
+
+        var cues = ExportService.PreviewCaptions(store, project.Id, take.Id);
+        if (cues.Count == 0)
+        {
+            stdout.WriteLine($"No captions: transcribe the take first with: clapper transcribe {project.Id} --take {take.Id}");
+            return 1;
+        }
+
+        var text = options.Has("vtt") ? CaptionBuilder.ToVtt(cues) : CaptionBuilder.ToSrt(cues);
+        if (options.Value("out") is { } path)
+        {
+            File.WriteAllText(path, text);
+            stdout.WriteLine($"Saved {cues.Count} caption(s) to {path}");
+        }
+        else
+        {
+            stdout.Write(text);
+        }
+
+        return 0;
+    }
+
     private static string FormatYouTubeTimestamp(double seconds)
     {
         var time = TimeSpan.FromSeconds(Math.Max(0, seconds));
@@ -560,7 +665,7 @@ public static class CliApp
         var action = options.Positional.Count > 1 ? options.Positional[1].ToLowerInvariant() : "list";
         var store = StoreFor(options);
 
-        var project = store.LoadProject(projectId) ?? throw new InvalidOperationException($"Project '{projectId}' not found.");
+        var project = RequireProject(store, projectId);
 
         if (action == "list")
         {
@@ -592,13 +697,20 @@ public static class CliApp
             PrimaryColor = options.Value("primary") ?? "#1E5AA8",
             AccentColor = options.Value("accent") ?? "#E91E63",
             FontFamily = options.Value("font"),
-            LogoPath = options.Value("logo"),
-            DisplayName = options.Value("display-name"),
+            LogoPath = options.Value("logo") is { } logoPath ? Path.GetFullPath(logoPath) : null,
         };
 
-        if (!kit.PrimaryColor.StartsWith('#') || kit.PrimaryColor.Length != 7)
+        foreach (var color in new[] { kit.PrimaryColor, kit.AccentColor })
         {
-            throw new InvalidOperationException($"Primary color '{kit.PrimaryColor}' must be #RRGGBB.");
+            if (!Core.Domain.BrandKit.IsHexColor(color))
+            {
+                throw new InvalidOperationException($"'{color}' is not a color. Use #RRGGBB, for example #1E5AA8.");
+            }
+        }
+
+        if (kit.LogoPath is { } logo && !File.Exists(logo))
+        {
+            throw new InvalidOperationException($"Logo not found: {logo}");
         }
 
         store.SaveBrandKit(project.Id, kit);
@@ -607,11 +719,11 @@ public static class CliApp
         {
             project.BrandKitId = kit.Id;
             store.SaveProject(project);
-            stdout.WriteLine($"Brand kit '{kit.Name}' saved and activated — exports use its colors for letterboxing and titles.");
+            stdout.WriteLine($"Brand kit '{kit.Name}' saved and activated — exports now use it.");
         }
         else
         {
-            stdout.WriteLine($"Brand kit '{kit.Name}' saved ({kit.Id}). Activate with --activate, or set project.BrandKitId.");
+            stdout.WriteLine($"Brand kit '{kit.Name}' saved ({kit.Id}). Add --activate to use it for exports.");
         }
 
         return 0;
@@ -625,13 +737,22 @@ public static class CliApp
         var projectId = options.RequirePositional(0, "export <projectId>");
         var store = StoreFor(options);
 
-        var project = store.LoadProject(projectId) ?? throw new InvalidOperationException($"Project '{projectId}' not found.");
+        var project = RequireProject(store, projectId);
         var take = ResolveTake(store, project, options.Value("take"));
 
         var profiles = ResolveProfiles(options);
-        var runner = new ProcessRunner();
-        var exporter = new FfmpegExporter(runner, options.Value("ffmpeg"), options.Value("ffprobe"));
-        var service = new ExportService(exporter);
+        var service = new ExportService(ExporterFor(options));
+        var exportOptions = new ExportOptions
+        {
+            Camera = options.Choice("camera", CameraPosition.BottomRight),
+            Captions = options.Choice("captions", CaptionMode.Off),
+            Background = options.Choice("background", FrameBackground.Solid),
+            CleanVoice = options.Has("clean-voice"),
+        };
+
+        using var cancellation = new CancellationTokenSource();
+        ConsoleCancelEventHandler onCancel = (_, e) => { e.Cancel = true; cancellation.Cancel(); };
+        Console.CancelKeyPress += onCancel;
 
         var exitCode = 0;
         foreach (var profile in profiles)
@@ -641,7 +762,17 @@ public static class CliApp
                 : null; // multi-profile: one timestamped file per profile, named by the store
 
             stdout.WriteLine($"Exporting {take.Id} as {profile.DisplayName}...");
-            var result = service.Export(store, project.Id, take.Id, profile, outputPath);
+            ExportResult result;
+            try
+            {
+                result = service.Export(store, project.Id, take.Id, profile, outputPath, exportOptions, ProgressBar(), cancellation.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                stderr.WriteLine("Export canceled; the unfinished file was removed.");
+                exitCode = 130;
+                break;
+            }
 
             foreach (var warning in result.Warnings)
             {
@@ -658,14 +789,19 @@ public static class CliApp
             stdout.WriteLine($"Exported: {result.OutputPath}  ({result.OutputDurationSeconds:0.0}s, {result.SegmentCount} segment(s))");
         }
 
+        Console.CancelKeyPress -= onCancel;
         return exitCode;
     }
+
+    /// <summary>A percentage that updates in place; nothing when the output goes to a file or a pipe.</summary>
+    private static Progress<double>? ProgressBar() =>
+        Console.IsErrorRedirected ? null : new Progress<double>(share => Console.Error.Write($"\r  {share,4:P0} "));
 
     private static IReadOnlyList<ExportProfile> ResolveProfiles(Options options)
     {
         if (options.Has("all-profiles"))
         {
-            return ExportProfile.All;
+            return ExportProfile.Videos;
         }
 
         var profilesText = options.Value("profiles");
@@ -681,80 +817,67 @@ public static class CliApp
 
     // ---------------------------------------------------------------- transcription and ingest
 
-    private static int Transcribe(string[] args, TextWriter stdout, TextWriter stderr)
+    private static int Transcribe(string[] args, TextWriter stdout)
     {
         var options = Options.Parse(args);
         var projectId = options.RequirePositional(0, "transcribe <projectId>");
         var store = StoreFor(options);
-
-        var project = store.LoadProject(projectId) ?? throw new InvalidOperationException($"Project '{projectId}' not found.");
+        var project = RequireProject(store, projectId);
         var take = ResolveTake(store, project, options.Value("take"));
 
-        var videoPath = ExportService.ResolveVideoPath(store, project, take);
+        stdout.WriteLine("Transcribing on this machine. A long take needs a few minutes…");
+        var transcript = new TranscriptionService(new ProcessRunner(), options.Value("ffmpeg")).Transcribe(
+            store, project.Id, take.Id, new TranscriptionOptions
+            {
+                WhisperPath = options.Value("whisper"),
+                Model = options.Value("model"),
+                ModelPath = options.Value("model-path"),
+                Language = options.Value("language") ?? "auto",
+            });
 
-        var whisper = options.Value("whisper") ?? FindWhisper();
-        if (whisper is null)
-        {
-            stderr.WriteLine("No whisper found. Install whisper.cpp (https://github.com/ggerganov/whisper.cpp),");
-            stderr.WriteLine("put whisper-cli on PATH, or pass --whisper /path/to/whisper-cli.");
-            stderr.WriteLine("Clapper transcribes locally: your audio never leaves your machine.");
-            return 1;
-        }
-
-        var audioPath = Path.Combine(Path.GetTempPath(), $"clapper-audio-{take.Id}.wav");
-        var runner = new ProcessRunner();
-
-        // Extract audio first: whisper works best with 16 kHz mono wav.
-        var extract = runner.Run(options.Value("ffmpeg") ?? "ffmpeg",
-            ["-y", "-i", videoPath, "-vn", "-ac", "1", "-ar", "16000", audioPath],
-            timeout: TimeSpan.FromMinutes(30));
-        if (!extract.Success)
-        {
-            stderr.WriteLine($"Could not extract audio: {extract.StdErr}");
-            return 1;
-        }
-
-        var model = options.Value("model") ?? "ggml-base";
-        var modelPath = ResolveWhisperModel(model, options.Value("model-path"));
-
-        var run = runner.Run(whisper,
-            ["-m", modelPath, "-f", audioPath, "-oj", "-of", Path.Combine(Path.GetTempPath(), $"clapper-whisper-{take.Id}")],
-            timeout: TimeSpan.FromHours(2));
-        if (!run.Success)
-        {
-            stderr.WriteLine($"whisper failed (exit {run.ExitCode}): {run.StdErr}");
-            return 1;
-        }
-
-        var jsonPath = Path.Combine(Path.GetTempPath(), $"clapper-whisper-{take.Id}.json");
-        if (!File.Exists(jsonPath))
-        {
-            stderr.WriteLine($"whisper produced no JSON at {jsonPath}");
-            return 1;
-        }
-
-        var language = options.Value("language") ?? "en";
-        var transcript = WhisperTranscriptParser.Parse(File.ReadAllText(jsonPath), language);
-        store.SaveTranscript(project.Id, take.Id, transcript);
-
-        take.Status = TakeStatus.Transcribed;
-        store.SaveTake(project.Id, take);
-
-        stdout.WriteLine($"Transcribed {transcript.Words.Count} words ({transcript.Segments.Count} segments) with whisper '{model}'.");
+        stdout.WriteLine($"Transcribed {transcript.Words.Count} words in {transcript.Segments.Count} segments (language: {transcript.Language}).");
         stdout.WriteLine($"Saved: {store.TranscriptPath(project.Id, take.Id)}");
+        stdout.WriteLine($"Next: clapper rough-cut {project.Id} --take {take.Id}");
         return 0;
     }
 
-    private static int Ingest(string[] args, TextWriter stdout, TextWriter stderr) =>
-        IngestStaging.Run(args, stdout, stderr);
+    private static int Ingest(string[] args, TextWriter stdout)
+    {
+        var options = Options.Parse(args);
+        var projectId = options.RequirePositional(0, "ingest <projectId>");
+        var store = StoreFor(options);
+        var project = RequireProject(store, projectId);
+        var take = ResolveTake(store, project, options.Value("take"));
 
-    private static int Log(string[] args, TextWriter stdout, TextWriter stderr)
+        var stagingPath = ProjectStore.StagingFilePath;
+        if (!File.Exists(stagingPath))
+        {
+            stdout.WriteLine($"No staging file at {stagingPath}. Install a shell hook or the VS Code extension first (see tools/).");
+            return 0;
+        }
+
+        var result = EventIngest.Run(store, project.Id, take, stagingPath);
+        stdout.WriteLine($"Ingested {result.Added} event(s) from {stagingPath}.");
+        if (result.OutsideTake > 0)
+        {
+            stdout.WriteLine($"{result.OutsideTake} event(s) happened before or after this take and were left out.");
+        }
+
+        if (result.Unreadable > 0)
+        {
+            stdout.WriteLine($"{result.Unreadable} line(s) could not be read and were skipped.");
+        }
+
+        return 0;
+    }
+
+    private static int Log(string[] args, TextWriter stdout)
     {
         var options = Options.Parse(args);
         var projectId = options.RequirePositional(0, "log <projectId>");
         var store = StoreFor(options);
 
-        var project = store.LoadProject(projectId) ?? throw new InvalidOperationException($"Project '{projectId}' not found.");
+        var project = RequireProject(store, projectId);
         var take = ResolveTake(store, project, options.Value("take"));
 
         var kindText = options.Value("kind") ?? "note";
@@ -763,21 +886,21 @@ public static class CliApp
             throw new InvalidOperationException($"Unknown event kind '{kindText}'. Use command, focus, typing, click, marker or note.");
         }
 
+        var now = DateTimeOffset.UtcNow;
         var record = new EventRecord
         {
-            T = options.Value("time") is { } timeText
-                ? double.Parse(timeText, CultureInfo.InvariantCulture)
-                : DateTimeOffset.UtcNow.Subtract(take.StartedAt).TotalSeconds,
+            T = options.Number("time") ?? Math.Max(0, (now - take.StartedAt).TotalSeconds),
+            At = options.Has("time") ? null : now,
             Kind = kind,
             Command = options.Value("command"),
-            ExitCode = options.Value("exit") is { } exitText ? int.Parse(exitText, CultureInfo.InvariantCulture) : null,
-            DurationMs = options.Value("duration-ms") is { } durationText ? long.Parse(durationText, CultureInfo.InvariantCulture) : null,
+            ExitCode = (int?)options.Number("exit"),
+            DurationMs = (long?)options.Number("duration-ms"),
             App = options.Value("app"),
             WindowTitle = options.Value("window"),
             File = options.Value("file"),
-            Line = options.Value("line") is { } lineText ? int.Parse(lineText, CultureInfo.InvariantCulture) : null,
-            CharCount = options.Value("chars") is { } charsText ? int.Parse(charsText, CultureInfo.InvariantCulture) : null,
-            Count = options.Value("count") is { } countText ? int.Parse(countText, CultureInfo.InvariantCulture) : null,
+            Line = (int?)options.Number("line"),
+            CharCount = (int?)options.Number("chars"),
+            Count = (int?)options.Number("count"),
             Label = options.Value("label"),
             Text = options.Value("text"),
         };
@@ -787,11 +910,11 @@ public static class CliApp
         return 0;
     }
 
-    private static int Mcp(string[] args, TextWriter stdout)
+    private static int Mcp(string[] args)
     {
         var options = Options.Parse(args);
         var store = StoreFor(options);
-        var server = new McpServer(store, new FfmpegExporter(new ProcessRunner(), options.Value("ffmpeg")));
+        var server = new McpServer(store, ExporterFor(options), Version);
 
         Console.Error.WriteLine($"clapper MCP server on stdio (protocol {McpServer.LatestProtocolVersion}). Press Ctrl+C to stop.");
         server.RunAsync(Console.OpenStandardInput(), Console.OpenStandardOutput()).GetAwaiter().GetResult();
@@ -801,16 +924,17 @@ public static class CliApp
     // ---------------------------------------------------------------- helpers
 
     private static ProjectStore StoreFor(Options options) =>
-        new(options.Value("root") ?? DefaultRoot());
+        new(options.Value("root") ?? ProjectStore.DefaultRoot);
 
-    /// <summary>Projects live in the user's Videos folder by default: recordings belong there.</summary>
-    internal static string DefaultRoot()
-    {
-        var videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
-        return string.IsNullOrEmpty(videos)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Clapper")
-            : Path.Combine(videos, "Clapper");
-    }
+    private static FfmpegExporter ExporterFor(Options options) =>
+        new(new ProcessRunner(), options.Value("ffmpeg"), options.Value("ffprobe"));
+
+    private static RecordingService RecorderFor(Options options, ProjectStore store) =>
+        new(store, new ScreenRecorder(new ProcessRunner(), options.Value("ffmpeg"), options.Value("ffprobe")), ExporterFor(options));
+
+    private static Project RequireProject(ProjectStore store, string projectId) =>
+        store.LoadProject(projectId)
+            ?? throw new InvalidOperationException($"Project '{projectId}' not found. See them with: clapper list");
 
     private static TakeMeta ResolveTake(ProjectStore store, Project project, string? takeId)
     {
@@ -829,70 +953,6 @@ public static class CliApp
         };
     }
 
-    private static string? FindWhisper()
-    {
-        foreach (var name in new[] { "whisper-cli", "whisper", "main" })
-        {
-            var path = SearchPath(name);
-            if (path is not null)
-            {
-                return path;
-            }
-        }
-
-        return null;
-    }
-
-    private static string? SearchPath(string name)
-    {
-        var executable = OperatingSystem.IsWindows() ? name + ".exe" : name;
-        var paths = Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator) ?? [];
-        foreach (var directory in paths)
-        {
-            try
-            {
-                var candidate = Path.Combine(directory, executable);
-                if (File.Exists(candidate))
-                {
-                    return candidate;
-                }
-            }
-            catch (ArgumentException)
-            {
-                // Malformed PATH entry; skip.
-            }
-        }
-
-        return null;
-    }
-
-    private static string ResolveWhisperModel(string model, string? modelPath)
-    {
-        if (modelPath is not null)
-        {
-            return modelPath;
-        }
-
-        // Common locations for whisper.cpp models.
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        foreach (var candidate in new[]
-        {
-            Path.Combine(home, ".clapper", "models", model + ".bin"),
-            Path.Combine(home, "whisper.cpp", "models", model + ".bin"),
-            Path.Combine(AppContext.BaseDirectory, "models", model + ".bin"),
-        })
-        {
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        throw new InvalidOperationException(
-            $"Whisper model '{model}.bin' not found. Download it (for example ggml-base.bin from huggingface.co/ggerganov/whisper.cpp) " +
-            $"into ~/.clapper/models, or pass --model-path /path/to/model.bin");
-    }
-
     private static string FormatDuration(double seconds)
     {
         var time = TimeSpan.FromSeconds(seconds);
@@ -908,44 +968,65 @@ public static class CliApp
 
     private static void PrintHelp(TextWriter writer) =>
         writer.WriteLine($"""
-            clapper {Version} — the open-source recorder that knows what you did (Windows)
+            clapper {Version} — the open-source recorder that knows what you did
 
             Usage: clapper <command> [options]
 
-            Record and import:
-              record <projectId> [--title <t>] [--duration <s>]  Record screen (+ --mic, --camera,
-                                                                 --window <title>, --test-pattern)
-              add <projectId> --video <path>          Import an existing video as a take [--title <t>] [--camera <path>]
+            Start here:
+              doctor                                  Check that this machine has everything Clapper needs
+              demo                                    Build a demo project and export it (no camera needed)
+
             Projects:
               new <name>                              Create a project
               list                                    List projects
-              info <projectId>                        Project stats and takes
-              demo                                    Generate a demo project, rough-cut it and export (needs ffmpeg)
-            Edit:
-              rough-cut <projectId> [--take <id>]     Run the automatic first pass; creates reviewable proposals
-                                                      (transcript optional — event-log proposals work without one)
-              proposals <projectId> [--status <s>]    List proposals awaiting (or having) a verdict
-              accept <projectId> <proposalId>         Accept a proposal into the render plan
-              reject <projectId> <proposalId>         Reject a proposal; it is never rendered
-              undo <projectId> <proposalId>           Put a decided proposal back to "proposed"
-              chapters <projectId> [--youtube]        Show chapters (output time); --youtube prints description lines
-              frame <projectId> --time <s> [--out p]  Extract one frame as PNG (to pick zoom/blur regions)
-              events <projectId> [--take <id>]        Show the event log [--kind command] [--since 10] [--until 30]
-              log <projectId> --take <id>             Append an event to the log [--kind command] [--command "..."]
-            Export:
-              export <projectId> [--take <id>]        Render the accepted plan
-                                                        [--profile youtube|shorts|linkedin|x]
-                                                        [--profiles youtube,shorts | --all-profiles] [--out <file>]
-              transcribe <projectId> --take <id>      Local transcription with whisper.cpp [--model ggml-base]
-              ingest <projectId> --take <id>          Fold the shell hook staging file into the event log
-              brandkit <projectId> list|set           Brand colors for letterboxing and titles
-            Agents:
-              mcp                                     Run the MCP server on stdio for Claude Code, Codex, Cursor, ...
+              info <projectId>                        Takes and time saved
+              delete <projectId> [--take <id>] --yes  Delete a project, or one take
 
-            Options:
-              --root <dir>                            Project store root (default: ~/Videos/Clapper)
-              -h, --help                              Show help
-              -v, --version                           Show version
+            Record and import:
+              record <projectId> [--title <t>]        Record the screen until Ctrl+C [--duration <seconds>] [--fps 30]
+                  --monitor <n|all>                   Which monitor (default: the main one)
+                  --window <title>                    One window instead of a monitor
+                  --mic, --mic-device <name>          Your voice
+                  --camera, --camera-device <name>    Your camera, kept as a separate file
+                  --track-clicks                      Log click positions for zoom proposals (off by default)
+                  --no-activity                       Do not log the front window and key counts
+              devices                                 List monitors, cameras and microphones
+              add <projectId> --video <file>          Import a video as a take [--title <t>] [--camera <file>]
+              recover <projectId>                     Finish recordings that were interrupted by a crash
+
+            What happened:
+              ingest <projectId> [--take <id>]        Bring in events from the shell hook and VS Code
+              log <projectId> [--take <id>]           Add one event [--kind command] [--command "…"] [--time 12]
+              events <projectId> [--take <id>]        Show the event log [--kind command] [--since 10] [--until 30]
+              transcribe <projectId> [--take <id>]    Speech to text with whisper.cpp [--language de] [--model ggml-small]
+
+            Edit:
+              rough-cut <projectId> [--take <id>]     Propose a first edit [--auto-approve]
+              proposals <projectId> [--status <s>]    List proposals
+              accept <projectId> <id>... | --all      Accept proposals into the video
+              reject <projectId> <id>... | --all      Reject proposals
+              undo <projectId> <id>... | --all        Take a decision back
+              chapters <projectId> [--youtube]        Chapters in the time of the finished video
+              captions <projectId> [--vtt] [--out f]  Captions in the time of the finished video
+              frame <projectId> --time <s> [--out f]  Save one frame as PNG
+
+            Export:
+              export <projectId> [--take <id>]        Render the accepted edits [--out <file>]
+                  --profile youtube|shorts|linkedin|x|gif
+                  --profiles youtube,shorts           Several at once, or --all-profiles
+                  --captions srt|vtt|burn             Subtitle file, or rendered into the picture
+                  --camera bottomRight|bottomLeft|topRight|topLeft|off
+                  --background solid|blur             What fills the frame around the video
+                  --clean-voice                       Less noise, even loudness
+              brandkit <projectId> set                Colors, font and logo [--name] [--primary "#1E5AA8"] [--accent]
+                                                      [--font] [--logo <png>] [--activate]; "list" shows them
+
+            Agents:
+              mcp                                     MCP server on stdio for Claude Code, Codex, Cursor, …
+
+            Everywhere:
+              --root <dir>                            Project folder (default: CLAPPER_ROOT or Videos/Clapper)
+              --ffmpeg <path>, --ffprobe <path>       Use this ffmpeg instead of the one on PATH
 
             Everything stays on your machine. Nothing is uploaded, ever.
             """);

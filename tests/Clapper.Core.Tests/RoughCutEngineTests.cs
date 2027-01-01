@@ -378,4 +378,67 @@ public class RoughCutEngineTests
 
         Assert.DoesNotContain(proposals, p => p.Kind == EditKind.Chapter);
     }
+
+    private static EventRecord Click(double t, double x, double y) => new() { T = t, Kind = EventKind.Click, Count = 1, X = x, Y = y };
+
+    [Fact]
+    public void Clicks_in_the_same_place_become_one_zoom_that_stays_inside_the_frame()
+    {
+        var zooms = RoughCutEngine.Propose("take-1", new Transcript(), [Click(10, 0.95, 0.1), Click(11, 0.9, 0.05)], 60)
+            .Where(p => p.Kind == EditKind.Zoom).ToList();
+
+        var zoom = Assert.Single(zooms);
+        Assert.Equal((9.4, 13.0), (zoom.Start, zoom.End));
+        Assert.Equal(new EditRegion(0.5, 0, 0.5, 0.5), zoom.Region);
+        Assert.Equal("take-1", zoom.TakeId);
+    }
+
+    [Fact]
+    public void Clicks_without_a_position_or_during_a_build_do_not_zoom()
+    {
+        var events = new EventRecord[]
+        {
+            new() { T = 5, Kind = EventKind.Click, Count = 3 },
+            new() { T = 10, Kind = EventKind.Command, Command = "make", DurationMs = 10_000 },
+            Click(12, 0.5, 0.5),
+        };
+
+        Assert.DoesNotContain(RoughCutEngine.Propose("take-1", new Transcript(), events, 60), p => p.Kind == EditKind.Zoom);
+    }
+
+    /// <summary>One word every 0.4 seconds.</summary>
+    private static IEnumerable<TranscriptWord> Spoken(double start, string sentence) => sentence.Split(' ')
+        .Select((word, index) => new TranscriptWord { Text = word, Start = start + index * 0.4, End = start + index * 0.4 + 0.4 });
+
+    [Fact]
+    public void A_restart_is_found_inside_one_whisper_segment_and_despite_the_period()
+    {
+        TranscriptWord[] words =
+        [
+            .. Spoken(0, "So today we write."),
+            .. Spoken(2, "So today we write a service."),
+        ];
+        var transcript = new Transcript
+        {
+            Words = [.. words],
+            Segments = [new TranscriptSegment { Start = 0, End = 4.4, Text = string.Join(' ', words.Select(w => w.Text)) }],
+        };
+
+        var cut = Assert.Single(RoughCutEngine.Propose("take-1", transcript, [], 4.4));
+
+        Assert.StartsWith("restart", cut.Reason);
+        Assert.Equal((0, 1.6), (cut.Start, cut.End));
+    }
+
+    [Fact]
+    public void Two_finished_sentences_that_begin_alike_are_both_kept()
+    {
+        TranscriptWord[] words =
+        [
+            .. Spoken(0, "Now we run tests."),
+            .. Spoken(2, "Now we run the whole application."),
+        ];
+
+        Assert.Empty(RoughCutEngine.Propose("take-1", new Transcript { Words = [.. words] }, [], 4.4));
+    }
 }

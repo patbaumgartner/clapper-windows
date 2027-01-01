@@ -29,7 +29,7 @@ public class TimelineCompilerTests
         Assert.Equal(100.0, segment.SourceEnd);
         Assert.Equal(1.0, segment.Speed);
         Assert.Null(segment.Zoom);
-        Assert.Null(segment.Blur);
+        Assert.Null(segment.Blurs);
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public class TimelineCompilerTests
         var segments = TimelineCompiler.Compile("take-1", 100.0, [Edit(EditKind.Zoom, 10, 20, region: region)]);
 
         Assert.Equal(3, segments.Count);
-        Assert.Equal(region, segments[1].Zoom);
+        Assert.Equal(new ZoomWindow(region, 10, 20), segments[1].Zoom);
         Assert.Null(segments[0].Zoom);
     }
 
@@ -87,7 +87,7 @@ public class TimelineCompilerTests
         var segments = TimelineCompiler.Compile("take-1", 100.0, [Edit(EditKind.Blur, 10, 20, region: region)]);
 
         Assert.Equal(3, segments.Count);
-        Assert.Equal(region, segments[1].Blur);
+        Assert.Equal([region], segments[1].Blurs!);
     }
 
     [Fact]
@@ -234,4 +234,36 @@ public class TimelineCompilerTests
         Assert.Equal("After", mapped[1].Title);
         Assert.Equal(10.0, mapped[1].At, 3);
     }
+
+    [Fact]
+    public void Two_blurs_at_the_same_time_are_both_kept()
+    {
+        var key = new EditRegion(0.1, 0.1, 0.2, 0.05);
+        var password = new EditRegion(0.6, 0.6, 0.2, 0.05);
+
+        var segments = TimelineCompiler.Compile("take-1", 30, [
+            Edit(EditKind.Blur, 0, 20, region: key),
+            Edit(EditKind.Blur, 10, 30, region: password),
+        ]);
+
+        Assert.Equal([1, 2, 1], segments.Select(s => s.Blurs!.Count));
+        Assert.Equal([key, password], segments[1].Blurs!);
+    }
+
+    [Fact]
+    public void A_zoom_split_by_a_cut_keeps_its_whole_window_in_every_piece()
+    {
+        var region = new EditRegion(0, 0, 0.5, 0.5);
+        var segments = TimelineCompiler.Compile("take-1", 30, [
+            Edit(EditKind.Zoom, 5, 25, region: region),
+            Edit(EditKind.Cut, 10, 12),
+        ]);
+
+        Assert.All(segments.Where(s => s.Zoom is not null), s => Assert.Equal((5.0, 25.0), (s.Zoom!.Start, s.Zoom.End)));
+        Assert.Equal(2, segments.Count(s => s.Zoom is not null));
+    }
+
+    [Fact]
+    public void No_chapters_in_means_no_chapters_out() =>
+        Assert.Empty(TimelineCompiler.MapChaptersToOutput([new RenderSegment("take-1", 0, 10, 1)], []));
 }

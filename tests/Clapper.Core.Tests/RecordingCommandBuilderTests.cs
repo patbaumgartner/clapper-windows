@@ -12,7 +12,7 @@ public class RecordingCommandBuilderTests
     public void Screen_only_recording_captures_the_desktop_chunked()
     {
         var args = RecordingCommandBuilder.BuildRecordArguments(
-            new RecordingSpec { MaxDurationSeconds = null }, "C:\\takes\\chunk_%03d.mp4", cameraOutputPath: null);
+            new RecordingSpec { Platform = CapturePlatform.Windows, MaxDurationSeconds = null }, "C:\\takes\\chunk_%03d.mp4", cameraOutputPath: null);
 
         Assert.Equal("-y", args[0]);
         Assert.Contains("gdigrab", args);
@@ -34,7 +34,7 @@ public class RecordingCommandBuilderTests
         // Without -re, testsrc2 generates content at encoding speed — hundreds of times real
         // time — which would make chunk boundaries meaningless. Verified empirically.
         var args = RecordingCommandBuilder.BuildRecordArguments(
-            new RecordingSpec { TestPattern = true }, "chunk_%03d.mp4", null);
+            new RecordingSpec { Platform = CapturePlatform.Windows, TestPattern = true }, "chunk_%03d.mp4", null);
 
         Assert.Contains("-re", args);
         var reIndex = args.ToList().IndexOf("-re");
@@ -46,7 +46,7 @@ public class RecordingCommandBuilderTests
     public void Window_recording_targets_one_window()
     {
         var args = RecordingCommandBuilder.BuildRecordArguments(
-            new RecordingSpec { WindowTitle = "Program.cs — Visual Studio Code" }, "chunk_%03d.mp4", null);
+            new RecordingSpec { Platform = CapturePlatform.Windows, WindowTitle = "Program.cs — Visual Studio Code" }, "chunk_%03d.mp4", null);
 
         Assert.Contains("title=Program.cs — Visual Studio Code", args);
     }
@@ -57,6 +57,7 @@ public class RecordingCommandBuilderTests
         var args = RecordingCommandBuilder.BuildRecordArguments(
             new RecordingSpec
             {
+                Platform = CapturePlatform.Windows,
                 RecordMic = true,
                 MicDevice = "Microphone Array (Intel)",
                 RecordCamera = true,
@@ -82,7 +83,7 @@ public class RecordingCommandBuilderTests
     public void Test_pattern_replaces_screen_and_mic_with_lavfi_sources()
     {
         var args = RecordingCommandBuilder.BuildRecordArguments(
-            new RecordingSpec { TestPattern = true, RecordMic = true, Width = 640, Height = 360 },
+            new RecordingSpec { Platform = CapturePlatform.Windows, TestPattern = true, RecordMic = true, Width = 640, Height = 360 },
             "chunk_%03d.mp4", null);
 
         Assert.Contains("testsrc2=size=640x360:rate=30", args);
@@ -95,7 +96,7 @@ public class RecordingCommandBuilderTests
     public void Duration_limit_is_applied_to_every_output()
     {
         var args = RecordingCommandBuilder.BuildRecordArguments(
-            new RecordingSpec { TestPattern = true, RecordCamera = true, CameraDevice = "cam", MaxDurationSeconds = 5 },
+            new RecordingSpec { Platform = CapturePlatform.Windows, TestPattern = true, RecordCamera = true, CameraDevice = "cam", MaxDurationSeconds = 5 },
             "chunk_%03d.mp4", "camera.mp4");
 
         Assert.Equal(2, args.Count(a => a == "-t")); // main output and camera output
@@ -105,14 +106,14 @@ public class RecordingCommandBuilderTests
     public void Recording_without_a_video_source_is_rejected()
     {
         Assert.Throws<ArgumentException>(() => RecordingCommandBuilder.BuildRecordArguments(
-            new RecordingSpec { RecordScreen = false }, "chunk_%03d.mp4", null));
+            new RecordingSpec { Platform = CapturePlatform.Windows, RecordScreen = false }, "chunk_%03d.mp4", null));
     }
 
     [Fact]
     public void Camera_recording_without_an_output_path_is_rejected()
     {
         Assert.Throws<ArgumentException>(() => RecordingCommandBuilder.BuildRecordArguments(
-            new RecordingSpec { RecordCamera = true, CameraDevice = "cam" }, "chunk_%03d.mp4", null));
+            new RecordingSpec { Platform = CapturePlatform.Windows, RecordCamera = true, CameraDevice = "cam" }, "chunk_%03d.mp4", null));
     }
 
     [Fact]
@@ -151,5 +152,58 @@ public class RecordingCommandBuilderTests
         var args = RecordingCommandBuilder.BuildConcatArguments("list.txt", "video.mp4");
 
         Assert.Equal(["-y", "-f", "concat", "-safe", "0", "-i", "list.txt", "-c", "copy", "video.mp4"], args);
+    }
+
+    [Fact]
+    public void One_monitor_is_captured_by_its_position_and_size()
+    {
+        var args = RecordingCommandBuilder.BuildRecordArguments(
+            new RecordingSpec { Platform = CapturePlatform.Windows, Region = new CaptureRegion(-1920, 40, 1920, 1080) }, "chunk_%03d.mp4", null);
+
+        Assert.Contains("-offset_x -1920 -offset_y 40 -video_size 1920x1080 -i desktop", string.Join(' ', args));
+    }
+
+    [Fact]
+    public void Linux_records_x11_pulse_and_v4l2()
+    {
+        var args = string.Join(' ', RecordingCommandBuilder.BuildRecordArguments(
+            new RecordingSpec
+            {
+                Platform = CapturePlatform.LinuxX11,
+                Region = new CaptureRegion(10, 20, 800, 600),
+                RecordMic = true, MicDevice = "default",
+                RecordCamera = true, CameraDevice = "/dev/video0",
+            }, "chunk_%03d.mp4", "camera_%03d.mp4"));
+
+        Assert.Contains("-f x11grab -framerate 30 -video_size 800x600", args);
+        Assert.Contains("+10,20", args);
+        Assert.Contains("-f pulse -i default", args);
+        Assert.Contains("-f v4l2", args);
+        Assert.EndsWith("camera_%03d.mp4", args);
+    }
+
+    [Fact]
+    public void A_system_without_screen_capture_says_what_to_do_instead()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => RecordingCommandBuilder.BuildRecordArguments(
+            new RecordingSpec { Platform = CapturePlatform.Unsupported }, "chunk_%03d.mp4", null));
+
+        Assert.Contains("clapper add", error.Message);
+    }
+
+    [Fact]
+    public void The_graphics_card_records_and_encodes_when_it_can()
+    {
+        var spec = new RecordingSpec { Platform = CapturePlatform.Windows, Method = CaptureMethod.GpuEncoded, GpuOutput = 1 };
+        var args = string.Join(' ', RecordingCommandBuilder.BuildRecordArguments(spec, "chunk_%03d.mp4", null));
+
+        Assert.Contains("ddagrab=output_idx=1:framerate=30", args);
+        Assert.Contains("h264_mf -hw_encoding 1", args);
+        Assert.Contains("-g 60", args); // chunks can only start at a keyframe
+
+        // ddagrab reads whole monitors, so a single window falls back to gdigrab.
+        var window = string.Join(' ', RecordingCommandBuilder.BuildRecordArguments(spec with { WindowTitle = "Editor" }, "chunk_%03d.mp4", null));
+        Assert.Contains("gdigrab", window);
+        Assert.Contains("libx264", window);
     }
 }
