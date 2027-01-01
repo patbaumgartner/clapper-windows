@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using System.Windows.Input;
 using PatBaumgartner.Clapper.Core.Domain;
@@ -38,6 +39,7 @@ public sealed class ReviewViewModel : ObservableObject
         AcceptAllCommand = new RelayCommand(AcceptAll, () => WaitingCount > 0);
         CopyChaptersCommand = new RelayCommand(CopyChapters);
         ListenCommand = new RelayCommand(() => _ = ListenAsync(), () => _main.HasTake && !_main.IsBusy);
+        ListenAgainCommand = new RelayCommand(ListenAgain, () => !_main.IsBusy);
         CutSentencesCommand = new RelayCommand(CutOrRestoreSentences, () => SelectedSentences.Count > 0);
     }
 
@@ -74,6 +76,8 @@ public sealed class ReviewViewModel : ObservableObject
 
     public bool HasChapters => Items.Any(i => i is { Kind: EditKind.Chapter, IsAccepted: true });
 
+    public bool ShowsChapters => ShowsEdits && HasChapters;
+
     public bool HasTranscript { get; private set; }
 
     public double OutputDuration => Segments.Sum(s => s.OutputDuration);
@@ -106,7 +110,11 @@ public sealed class ReviewViewModel : ObservableObject
     public bool ShowsText
     {
         get => _showsText && CanShowText;
-        set => Set(ref _showsText, value, [nameof(ShowsEdits), nameof(ShowsNoEdits), nameof(ShowsSentences), nameof(ShowsNoText), nameof(CanAcceptAll)]);
+        set
+        {
+            _listensAgain = false;
+            Set(ref _showsText, value, [nameof(ShowsEdits), nameof(ShowsNoEdits), nameof(ShowsSentences), nameof(ShowsNoText), nameof(CanAcceptAll), nameof(ShowsChapters)]);
+        }
     }
 
     public bool CanShowText => HasTranscript || _main.SelectedTake?.HasAudio == true;
@@ -115,9 +123,44 @@ public sealed class ReviewViewModel : ObservableObject
 
     public bool ShowsNoEdits => ShowsEdits && !HasItems;
 
-    public bool ShowsSentences => ShowsText && HasTranscript;
+    public bool ShowsSentences => ShowsText && HasTranscript && !_listensAgain;
 
-    public bool ShowsNoText => ShowsText && !HasTranscript;
+    public bool ShowsNoText => ShowsText && (!HasTranscript || _listensAgain);
+
+    private bool _listensAgain;
+
+    /// <summary>"Detect the language", and then every language under its own name; the one of this PC comes first.</summary>
+    public IReadOnlyList<SpokenLanguage> Languages { get; } =
+    [
+        new(SpokenLanguages.Detect, "Detect the language"),
+        .. SpokenLanguages.All.OrderBy(l => l.Code != CultureInfo.CurrentUICulture.TwoLetterISOLanguageName && l.Code != CultureInfo.CurrentCulture.TwoLetterISOLanguageName),
+    ];
+
+    public string SpokenLanguage
+    {
+        get => _main.Settings.SpokenLanguage;
+        set
+        {
+            _main.SaveSettings(settings => settings with { SpokenLanguage = value ?? SpokenLanguages.Detect });
+            OnPropertyChanged(nameof(SpokenLanguage));
+        }
+    }
+
+    private string _heardLanguage = string.Empty;
+    /// <summary>The language of the text that is shown.</summary>
+    public string HeardLanguage { get => _heardLanguage; private set => Set(ref _heardLanguage, value); }
+
+    public ICommand ListenAgainCommand { get; }
+
+    /// <summary>Offers the language again, for when it was detected wrong. The text stays until there is a new one.</summary>
+    private void ListenAgain()
+    {
+        _listensAgain = true;
+        OnPropertyChanged(nameof(ShowsSentences));
+        OnPropertyChanged(nameof(ShowsNoText));
+    }
+
+    private TranscriptionOptions Listening => new() { Language = SpokenLanguage };
 
     public bool CanAcceptAll => ShowsEdits && HasWaiting;
 
@@ -184,7 +227,9 @@ public sealed class ReviewViewModel : ObservableObject
         if (file != _transcript)
         {
             _transcript = file;
-            Fill(file is null ? [] : Sentences.Split(Transcript.FromJson(File.ReadAllText(transcriptPath))));
+            var transcript = file is null ? new Transcript() : Transcript.FromJson(File.ReadAllText(transcriptPath));
+            Fill(Sentences.Split(transcript));
+            HeardLanguage = SpokenLanguages.NameOf(transcript.Language);
         }
 
         var cuts = edits.Where(e => e is { Kind: EditKind.Cut, Status: EditStatus.Accepted }).ToList();
@@ -282,8 +327,14 @@ public sealed class ReviewViewModel : ObservableObject
             return;
         }
 
-        await _main.RunAsync("Listening to your take. This stays on your PC.", cancellation =>
-            new TranscriptionService(new ProcessRunner()).Transcribe(_store, project.Id, take.Id, cancellationToken: cancellation));
+        if (await _main.RunAsync("Listening to your take. This stays on your PC.", cancellation =>
+            new TranscriptionService(new ProcessRunner()).Transcribe(_store, project.Id, take.Id, Listening, cancellation)))
+        {
+            _listensAgain = false;
+            _undo.Clear(); // what was corrected before belongs to the old text
+            _redo.Clear();
+        }
+
         _main.RefreshTakes();
     }
 
@@ -353,7 +404,7 @@ public sealed class ReviewViewModel : ObservableObject
         {
             nameof(Selected), nameof(WaitingCount), nameof(HasItems), nameof(HasWaiting), nameof(HasChapters),
             nameof(HasTranscript), nameof(Summary), nameof(OutputDuration), nameof(CanShowText), nameof(ShowsText), nameof(ShowsEdits),
-            nameof(ShowsNoEdits), nameof(ShowsSentences), nameof(ShowsNoText), nameof(CanAcceptAll), nameof(SentenceAction),
+            nameof(ShowsNoEdits), nameof(ShowsSentences), nameof(ShowsNoText), nameof(CanAcceptAll), nameof(ShowsChapters), nameof(SentenceAction),
         })
         {
             OnPropertyChanged(name);
@@ -380,7 +431,7 @@ public sealed class ReviewViewModel : ObservableObject
         {
             if (canListen)
             {
-                new TranscriptionService(new ProcessRunner()).Transcribe(_store, project.Id, take.Id, cancellationToken: cancellation);
+                new TranscriptionService(new ProcessRunner()).Transcribe(_store, project.Id, take.Id, Listening, cancellation);
             }
 
             found = RoughCutEngine.Run(_store, project.Id, _store.LoadTake(project.Id, take.Id)!).Count;

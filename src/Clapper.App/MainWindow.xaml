@@ -237,8 +237,10 @@
                         <TextBlock Text="Edit by reading" Style="{StaticResource Headline}" HorizontalAlignment="Center" Margin="0,14,0,6"/>
                         <TextBlock Style="{StaticResource Note}" TextAlignment="Center"
                                    Text="Clapper writes down what you said. Then you cut whole sentences as if it was a text."/>
+                        <ComboBox ItemsSource="{Binding Review.Languages}" DisplayMemberPath="Name" SelectedValuePath="Code" SelectedValue="{Binding Review.SpokenLanguage}"
+                                  Width="200" HorizontalAlignment="Center" Margin="0,16,0,0" AutomationProperties.Name="Spoken language"/>
                         <Button Content="Turn speech into text" Command="{Binding Review.ListenCommand}" Style="{StaticResource Primary}"
-                                HorizontalAlignment="Center" Margin="0,16,0,0" Padding="16,8"/>
+                                Width="200" HorizontalAlignment="Center" Margin="0,8,0,0" Padding="16,8"/>
                     </StackPanel>
 
                     <ListBox x:Name="TextList" Grid.Row="2" ItemsSource="{Binding Review.SpokenSentences}" SelectionMode="Extended"
@@ -265,7 +267,9 @@
                     <StackPanel Grid.Row="3" Margin="2,12,2,0">
                         <DockPanel Margin="0,0,0,10">
                             <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Copy chapters" Command="{Binding Review.CopyChaptersCommand}"
-                                    Visibility="{Binding Review.HasChapters, Converter={StaticResource Show}}"/>
+                                    Visibility="{Binding Review.ShowsChapters, Converter={StaticResource Show}}"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="{Binding Review.HeardLanguage}" Command="{Binding Review.ListenAgainCommand}"
+                                    ToolTip="Not the language you speak? Listen again in another one" Visibility="{Binding Review.ShowsSentences, Converter={StaticResource Show}}"/>
                             <TextBlock Text="{Binding Review.Summary}" Style="{StaticResource Note}" VerticalAlignment="Center"/>
                         </DockPanel>
                         <Button Content="Suggest edits" Command="{Binding Review.FindEditsCommand}" Padding="14,9"

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using PatBaumgartner.Clapper.Core.Transcription;
 
 namespace PatBaumgartner.Clapper.App.ViewModels;
 
@@ -15,6 +16,9 @@ public sealed record AppSettings
     public bool UseMicrophone { get; init; } = true;
 
     public bool UseSystemSound { get; init; }
+
+    /// <summary>The language that is spoken, or "auto".</summary>
+    public string SpokenLanguage { get; init; } = SpokenLanguages.Detect;
 
     public bool FollowClicks { get; init; }
 

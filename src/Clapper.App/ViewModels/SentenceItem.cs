@@ -42,6 +42,7 @@ public sealed class SentenceItem(Sentence sentence) : ObservableObject
         var runs = new List<SpokenRun>();
         var text = new StringBuilder();
         var isCut = false;
+        var last = string.Empty;
         foreach (var word in Sentence.Words)
         {
             var isWordCut = Sentences.IsCut(word, cuts);
@@ -52,7 +53,8 @@ public sealed class SentenceItem(Sentence sentence) : ObservableObject
             }
 
             isCut = isWordCut;
-            text.Append(runs.Count > 0 || text.Length > 0 ? " " : string.Empty).Append(word.Text.Trim());
+            text.Append(Writing.NeedsSpace(last, word.Text.Trim()) ? " " : string.Empty).Append(word.Text.Trim());
+            last = word.Text.Trim();
         }
 
         runs.Add(new SpokenRun(text.ToString(), isCut));
