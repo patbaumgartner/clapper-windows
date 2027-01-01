@@ -119,7 +119,7 @@ each recording by themselves, and long builds are sped up instead of cut.
 
 **What you said.** Filler words, pauses, false starts and captions need a transcript. Clapper makes it on your machine with
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp). The installer fetches it; otherwise press **Install** in the app or run `clapper setup whisper` (200 MB).
-**Suggest edits** then listens to the take first. A lecture of 45 minutes takes about a quarter of an hour on a laptop.
+**Suggest edits** then listens to the take first. On a laptop that can take almost as long as the recording itself, so start it and get a coffee.
 
 **Speak your language.** German, French, Italian, Spanish, Japanese and about 90 more work out of the box, with the filler words and the punctuation of the
 language for the larger ones. The language is detected from the first half minute. If that goes wrong, click the language under the text and choose it, or run `clapper transcribe <project> --language de`.
