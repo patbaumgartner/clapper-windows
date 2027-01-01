@@ -25,7 +25,8 @@ public sealed class KindBrushConverter : IValueConverter
         [EditKind.SpeedUp] = Frozen(0xFF, 0x9F, 0x0A),
         [EditKind.Zoom] = Frozen(0x0A, 0x84, 0xFF),
         [EditKind.Blur] = Frozen(0xAF, 0x52, 0xDE),
-        [EditKind.Title] = Frozen(0x30, 0xB0, 0xC7),
+        [EditKind.Title] = Frozen(0xE0, 0x62, 0xA4),
+        [EditKind.Camera] = Frozen(0x00, 0xAF, 0xE1),
         [EditKind.Chapter] = Frozen(0x34, 0xC7, 0x59),
     };
 

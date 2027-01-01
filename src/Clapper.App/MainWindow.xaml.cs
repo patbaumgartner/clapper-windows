@@ -29,6 +29,14 @@ public partial class MainWindow : Window, IShell, IDisposable
         _main = new MainViewModel(this);
         DataContext = _main;
 
+        Player.Moved += (_, time) =>
+        {
+            if (_main.Review.MarkCurrent(time) is { } sentence && Player.IsPlaying && _main.Review.ShowsSentences)
+            {
+                TextList.ScrollIntoView(sentence);
+            }
+        };
+
         _clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _clock.Tick += (_, _) => _main.Recording.Tick();
         _main.Recording.StateChanged += (_, _) => FollowRecording();
@@ -173,6 +181,9 @@ public partial class MainWindow : Window, IShell, IDisposable
             case Key.O:
                 Player.MoveSelectedEdge(start: false);
                 break;
+            case Key.Delete when TextList.IsKeyboardFocusWithin:
+                _main.Review.CutSentencesCommand.Execute(null);
+                break;
             case Key.Enter or Key.Delete when EditList.IsKeyboardFocusWithin: // elsewhere, Delete could be meant for a take
                 _main.Review.DecideSelected(accept: e.Key == Key.Enter);
                 FocusSelectedEdit();
@@ -234,6 +245,19 @@ public partial class MainWindow : Window, IShell, IDisposable
         if (e.Key == Key.Enter)
         {
             ((UIElement)sender).MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)); // leaving the box saves it
+        }
+    }
+
+    private void TextList_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        _main.Review.SelectedSentences = TextList.SelectedItems.Cast<SentenceItem>().ToList();
+
+    /// <summary>A click goes to the sentence. Selecting several with Shift or Ctrl leaves the playhead alone.</summary>
+    private void TextList_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (Keyboard.Modifiers == ModifierKeys.None && TextList.SelectedItems is [SentenceItem sentence]
+            && e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(TextList, source) is ListBoxItem)
+        {
+            Player.SeekTo(sentence.Start);
         }
     }
 

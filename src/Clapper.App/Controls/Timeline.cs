@@ -100,7 +100,7 @@ public sealed class Timeline : FrameworkElement
 
     private IEnumerable<ProposalItem> Chapters => _items.Where(i => i is { Kind: EditKind.Chapter, IsRejected: false });
 
-    private static bool IsOverlay(EditKind kind) => kind is EditKind.Zoom or EditKind.Blur or EditKind.Title;
+    private static bool IsOverlay(EditKind kind) => kind is EditKind.Zoom or EditKind.Blur or EditKind.Title or EditKind.Camera;
 
     private Rect AreaOf(ProposalItem item, Rect bar)
     {

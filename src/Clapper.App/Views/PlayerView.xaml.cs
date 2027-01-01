@@ -7,6 +7,7 @@ using System.Windows.Shapes;
 using PatBaumgartner.Clapper.App.ViewModels;
 using PatBaumgartner.Clapper.Core.Domain;
 using PatBaumgartner.Clapper.Core.Editing;
+using PatBaumgartner.Clapper.Core.Export;
 
 namespace PatBaumgartner.Clapper.App.Views;
 
@@ -26,6 +27,7 @@ public partial class PlayerView : UserControl
     private bool _isPlaying;
     private double _pendingSeek;
     private double _position;
+    private CameraTrack? _track;
 
     public PlayerView()
     {
@@ -34,8 +36,17 @@ public partial class PlayerView : UserControl
         TimelineBar.Seek += (_, time) => SeekTo(time);
         TimelineBar.Picked += (_, item) => _main!.Review.Selected = item;
         TimelineBar.Moved += (_, move) => _main!.Review.Move(move.Item, move.Start, move.End);
+        Camera.Grabbed += (_, _) => Pause();
+        Camera.Placed += (_, circle) => PlaceCamera(CameraLook.Bubble, new EditRegion(
+            (circle.CenterX - circle.Size / 2) / Stage.ActualWidth, (circle.CenterY - circle.Size / 2) / Stage.ActualHeight,
+            circle.Size / Stage.ActualWidth, circle.Size / Stage.ActualHeight));
         Unloaded += (_, _) => Pause();
     }
+
+    /// <summary>Raised with the time of the take when the playhead moved.</summary>
+    public event EventHandler<double>? Moved;
+
+    public bool IsPlaying => _isPlaying;
 
     private ReviewViewModel Review => _main!.Review;
 
@@ -58,7 +69,14 @@ public partial class PlayerView : UserControl
                 Load();
             }
         };
-        main.Review.PlanChanged += (_, _) => Refresh();
+        main.Review.PlanChanged += (_, _) => Replan();
+        main.Export.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ExportViewModel.Camera))
+            {
+                Replan();
+            }
+        };
         main.Review.PropertyChanged += Review_PropertyChanged;
         main.Review.NewEdit.PropertyChanged += (_, _) => Refresh();
         Load();
@@ -87,32 +105,24 @@ public partial class PlayerView : UserControl
 
         Pause();
         Video.Close();
-        CameraVideo.Close();
         _openPath = take?.VideoPath;
         _position = 0;
         _pendingSeek = 0;
         Problem.Visibility = Visibility.Collapsed;
-        CameraVideo.Visibility = Visibility.Collapsed;
         LayoutStage();
         Refresh();
 
         if (_openPath is null)
         {
             Video.Source = null;
-            CameraVideo.Source = null;
+            Camera.Open(null);
             return;
         }
 
         Video.Source = new Uri(_openPath);
         Video.Play();
         Video.Pause(); // opens the file and shows the first frame
-        if (take?.CameraPath is { } camera)
-        {
-            CameraVideo.Source = new Uri(camera);
-            CameraVideo.Visibility = Visibility.Visible;
-            CameraVideo.Play();
-            CameraVideo.Pause();
-        }
+        Camera.Open(take?.CameraPath);
     }
 
     private void Video_Opened(object sender, RoutedEventArgs e) => SeekTo(_pendingSeek);
@@ -150,7 +160,7 @@ public partial class PlayerView : UserControl
         _isPlaying = true;
         PlayButton.Content = "\uE769";
         Video.Play();
-        CameraVideo.Play();
+        Camera.Play();
         CompositionTarget.Rendering += OnFrame;
     }
 
@@ -165,17 +175,17 @@ public partial class PlayerView : UserControl
         PlayButton.Content = "\uE768";
         CompositionTarget.Rendering -= OnFrame;
         Video.Pause();
-        CameraVideo.Pause();
+        Camera.Pause();
     }
 
     public void Skip(double seconds) => SeekTo(_position + seconds);
 
-    private void SeekTo(double time)
+    public void SeekTo(double time)
     {
         _position = Math.Clamp(time, 0, Math.Max(0, Duration));
         _pendingSeek = _position;
         Video.Position = TimeSpan.FromSeconds(_position);
-        CameraVideo.Position = Video.Position;
+        Camera.Position = Video.Position;
         Refresh();
     }
 
@@ -232,7 +242,7 @@ public partial class PlayerView : UserControl
         if (Math.Abs(Video.SpeedRatio - speed) > 0.001)
         {
             Video.SpeedRatio = speed;
-            CameraVideo.SpeedRatio = speed;
+            Camera.SpeedRatio = speed;
         }
 
         // While the user places a frame, the picture has to stand still in full.
@@ -240,6 +250,65 @@ public partial class PlayerView : UserControl
         ShowZoom(zoom, speed);
         ShowCovers(segment?.Blurs, SelectedRegion(EditKind.Blur));
         ShowTitle();
+        ShowCamera();
+        Moved?.Invoke(this, _position);
+    }
+
+    // ---------------------------------------------------------------- the camera
+
+    /// <summary>The plan changed, so the way of the camera has to be worked out again.</summary>
+    private void Replan()
+    {
+        _track = null;
+        Refresh();
+    }
+
+    private void ShowCamera()
+    {
+        var take = _main!.SelectedTake;
+        CameraButton.Visibility = take?.CameraPath is null ? Visibility.Collapsed : Visibility.Visible;
+        Camera.Visibility = take?.CameraPath is null || _main.Export.Camera.Value == CameraPosition.Off ? Visibility.Collapsed : Visibility.Visible;
+        if (take is null || Camera.Visibility != Visibility.Visible || !(Stage.Width > 0))
+        {
+            return;
+        }
+
+        var segments = ShowsEdits && Review.Segments.Count > 0 ? Review.Segments : [new RenderSegment(take.Id, 0, Duration, 1)];
+        _track ??= CameraTrack.Compile(
+            ShowsEdits ? Review.Items.Select(ShownEdit) : [], segments,
+            FfmpegCommandBuilder.HomeOf(_main.Export.Camera.Value, Stage.Width, Stage.Height),
+            (take.Width, take.Height), (Stage.Width, Stage.Height));
+        var time = TimelineCompiler.MapToOutputTime(segments, _position);
+        Camera.Show(_track.CircleAt(time, settled: !_isPlaying), _track.FullAt(time, settled: !_isPlaying));
+    }
+
+    /// <summary>A waiting suggestion is shown as if it was accepted while it is selected.</summary>
+    private EditProposal ShownEdit(ProposalItem item) =>
+        item is { IsWaiting: true, Kind: EditKind.Camera } && item == Review.Selected
+            ? item.Proposal with { Status = EditStatus.Accepted }
+            : item.Proposal;
+
+    private void PlaceCamera(CameraLook look, EditRegion? region)
+    {
+        PreviewSwitch.IsChecked = true;
+        Review.PlaceCamera(_position, look, region);
+    }
+
+    private void CameraMenu_Click(object sender, RoutedEventArgs e)
+    {
+        Pause();
+        CameraButton.ContextMenu!.PlacementTarget = CameraButton;
+        CameraButton.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
+        CameraButton.ContextMenu.IsOpen = true;
+    }
+
+    private void PlaceCamera_Click(object sender, RoutedEventArgs e)
+    {
+        if (_main?.SelectedTake is { } take)
+        {
+            var (look, region) = CameraPlaces.Parse((string)((MenuItem)sender).Tag, size: null, take.Width, take.Height);
+            PlaceCamera(look, region);
+        }
     }
 
     /// <summary>A waiting suggestion is shown too while it is selected and the playhead is on it.</summary>
@@ -324,11 +393,7 @@ public partial class PlayerView : UserControl
         Frame.Height = Stage.Height;
         Frame.Clip = new RectangleGeometry(new Rect(0, 0, ActualWidth, Stage.Height), 14, 14);
 
-        var bubble = Math.Min(Stage.Width, Stage.Height) * 0.24;
-        CameraVideo.Width = bubble;
-        CameraVideo.Height = bubble;
-        CameraVideo.Margin = new Thickness(0, 0, bubble / 6, bubble / 6);
-        CameraVideo.Clip = new EllipseGeometry(new Rect(0, 0, bubble, bubble));
+        _track = null;
         TitleText.FontSize = Math.Max(10, Stage.Height / 18);
         TitleBox.Margin = new Thickness(0, 0, 0, Stage.Height / 14);
     }
@@ -345,7 +410,7 @@ public partial class PlayerView : UserControl
         }
     }
 
-    private void Preview_Changed(object sender, RoutedEventArgs e) => Refresh();
+    private void Preview_Changed(object sender, RoutedEventArgs e) => Replan();
 
     private void AddEdit_Click(object sender, RoutedEventArgs e)
     {
@@ -353,7 +418,7 @@ public partial class PlayerView : UserControl
         Review.NewEdit.Open(_position, Duration);
     }
 
-    public bool CancelDrag() => TimelineBar.CancelDrag();
+    public bool CancelDrag() => TimelineBar.CancelDrag() || Camera.CancelDrag();
 
     /// <summary>Moves an edge of the selected edit to the playhead: the keyboard's way to drag it.</summary>
     public void MoveSelectedEdge(bool start)

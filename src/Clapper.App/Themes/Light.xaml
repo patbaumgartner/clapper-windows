@@ -11,6 +11,7 @@
     <SolidColorBrush x:Key="Secondary" Color="#6A6A6F"/>
     <SolidColorBrush x:Key="Line" Color="#DCDCE1"/>
     <SolidColorBrush x:Key="Accent" Color="#0B7BA0"/>
+    <SolidColorBrush x:Key="AccentText" Color="#0B7BA0"/>
     <SolidColorBrush x:Key="AccentHover" Color="#0A8AB5"/>
     <SolidColorBrush x:Key="AccentSoft" Color="#2600AFE1"/>
     <SolidColorBrush x:Key="Record" Color="#E8303A"/>

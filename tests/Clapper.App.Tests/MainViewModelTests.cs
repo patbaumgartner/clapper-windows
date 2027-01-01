@@ -398,6 +398,106 @@ public sealed class MainViewModelTests : IDisposable
         Assert.True(main.Setup.InstallCommand.CanExecute(null));
     }
 
+    /// <summary>A take with a camera and three sentences. The files only have to exist; nothing plays them here.</summary>
+    private ReviewViewModel OpenLecture()
+    {
+        var project = _store.CreateProject("Lecture");
+        var take = _store.CreateTake(project.Id, "Week 1");
+        (take.DurationSeconds, take.SourceWidth, take.SourceHeight, take.HasAudio) = (60, 1920, 1080, true);
+        (take.VideoFile, take.CameraFile) = ("video.mp4", "camera.mp4");
+        foreach (var file in new[] { take.VideoFile, take.CameraFile })
+        {
+            File.WriteAllText(Path.Combine(_store.TakeDirectory(project.Id, take.Id), file), string.Empty);
+        }
+
+        _store.SaveTake(project.Id, take);
+        _store.SaveTranscript(project.Id, take.Id, new Transcript
+        {
+            Words = "Welcome. um, Sorry wrong slide. Scrum works.".Split(' ')
+                .Select((word, i) => new TranscriptWord { Start = i, End = i + 0.8, Text = word }).ToList(),
+        });
+        _main.SelectTake(project.Id, take.Id);
+        return _main.Review;
+    }
+
+    [Fact]
+    public void A_change_on_disk_never_lets_go_of_the_selected_take()
+    {
+        var review = OpenLecture();
+        var seen = new List<string?>();
+        _main.PropertyChanged += (_, e) => seen.Add(e.PropertyName == nameof(MainViewModel.SelectedTake) ? _main.SelectedTake?.Id : "other");
+        _main.Takes.CollectionChanged += (_, _) => _main.SelectedTake = null; // what a list box does when its row changes
+        _main.Projects.CollectionChanged += (_, _) => _main.SelectedProject = null;
+
+        review.PlaceCamera(0, CameraLook.Full, null); // the take is "edited" now
+        _main.RefreshFromDisk();
+
+        Assert.NotEmpty(seen);
+        Assert.DoesNotContain(null, seen);
+        Assert.NotNull(_main.SelectedProject);
+    }
+
+    [Fact]
+    public void Sentences_are_cut_and_come_back()
+    {
+        var review = OpenLecture();
+        Assert.False(review.ShowsText);
+        review.ShowsText = true;
+        Assert.True(review.ShowsSentences);
+        Assert.Equal(["Welcome.", "um, Sorry wrong slide.", "Scrum works."], review.SpokenSentences.Select(s => s.Sentence.Text));
+
+        review.SelectedSentences = [review.SpokenSentences[0], review.SpokenSentences[1]];
+        Assert.Equal("Cut 2 sentences", review.SentenceAction);
+        review.CutSentencesCommand.Execute(null);
+
+        Assert.Equal([true, true, false], review.SpokenSentences.Select(s => s.IsCut));
+        Assert.Single(review.Items);
+        Assert.Equal(55.1, review.OutputDuration, 0.01);
+        Assert.Equal("Bring 2 sentences back", review.SentenceAction);
+
+        review.SelectedSentences = [review.SpokenSentences[1]];
+        review.CutSentencesCommand.Execute(null);
+        Assert.Equal([true, false, false], review.SpokenSentences.Select(s => s.IsCut));
+
+        review.StepBackCommand.Execute(null);
+        review.StepBackCommand.Execute(null);
+        Assert.Empty(review.Items);
+        Assert.Equal(60, review.OutputDuration, 0.001);
+    }
+
+    [Fact]
+    public void Single_words_that_are_cut_show_inside_their_sentence()
+    {
+        var review = OpenLecture();
+
+        review.Add(EditKind.Cut, 0.9, 1.9, null, null);
+
+        var sentence = review.SpokenSentences[1];
+        Assert.False(sentence.IsCut);
+        Assert.Equal([new SpokenRun("um,", true), new SpokenRun(" Sorry wrong slide.", false)], sentence.Runs);
+        Assert.Same(sentence, review.MarkCurrent(1.5));
+        Assert.Null(review.MarkCurrent(1.6));
+        Assert.True(sentence.IsCurrent);
+    }
+
+    [Fact]
+    public void Moving_the_camera_later_keeps_where_it_was_before_and_is_one_step_back()
+    {
+        var review = OpenLecture();
+        var left = new EditRegion(0.1, 0.3, 0.2, 0.3556);
+
+        review.PlaceCamera(0, CameraLook.Full, null);
+        review.PlaceCamera(20, CameraLook.Bubble, left);
+
+        Assert.Equal(["Camera full screen", "Camera moved"], review.Items.Select(i => i.Title));
+        Assert.Equal([(0, 20), (20, 60)], review.Items.Select(i => (i.Proposal.Start, i.Proposal.End)));
+
+        review.StepBackCommand.Execute(null);
+        Assert.Equal((0, 60), (Assert.Single(review.Items).Proposal.Start, review.Items[0].Proposal.End));
+        review.StepForwardCommand.Execute(null);
+        Assert.Equal(left, review.Items[1].Proposal.Region);
+    }
+
     private sealed class FakeShell : IShell
     {
         public bool Answer { get; set; } = true;

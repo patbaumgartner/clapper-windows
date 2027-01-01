@@ -37,6 +37,8 @@ public sealed class ReviewViewModel : ObservableObject
         StepForwardCommand = new RelayCommand(() => Step(_redo, _undo), () => _redo.Count > 0);
         AcceptAllCommand = new RelayCommand(AcceptAll, () => WaitingCount > 0);
         CopyChaptersCommand = new RelayCommand(CopyChapters);
+        ListenCommand = new RelayCommand(() => _ = ListenAsync(), () => _main.HasTake && !_main.IsBusy);
+        CutSentencesCommand = new RelayCommand(CutOrRestoreSentences, () => SelectedSentences.Count > 0);
     }
 
     /// <summary>Raised when the render plan or the selection changed and the preview has to follow.</summary>
@@ -92,6 +94,152 @@ public sealed class ReviewViewModel : ObservableObject
         }
     }
 
+    // ---------------------------------------------------------------- editing by text
+
+    /// <summary>What was said, sentence by sentence. Empty without a transcript.</summary>
+    public ObservableCollection<SentenceItem> SpokenSentences { get; } = [];
+
+    private (string Path, DateTime Written)? _transcript;
+
+    private bool _showsText;
+    /// <summary>True for the text of the take, false for the list of edits.</summary>
+    public bool ShowsText
+    {
+        get => _showsText && CanShowText;
+        set => Set(ref _showsText, value, [nameof(ShowsEdits), nameof(ShowsNoEdits), nameof(ShowsSentences), nameof(ShowsNoText), nameof(CanAcceptAll)]);
+    }
+
+    public bool CanShowText => HasTranscript || _main.SelectedTake?.HasAudio == true;
+
+    public bool ShowsEdits { get => !ShowsText; set => ShowsText = !value; }
+
+    public bool ShowsNoEdits => ShowsEdits && !HasItems;
+
+    public bool ShowsSentences => ShowsText && HasTranscript;
+
+    public bool ShowsNoText => ShowsText && !HasTranscript;
+
+    public bool CanAcceptAll => ShowsEdits && HasWaiting;
+
+    private IReadOnlyList<SentenceItem> _selectedSentences = [];
+    public IReadOnlyList<SentenceItem> SelectedSentences
+    {
+        get => _selectedSentences;
+        set => Set(ref _selectedSentences, value, [nameof(SentenceAction)]);
+    }
+
+    /// <summary>What the button under the text does with the selected sentences.</summary>
+    public string SentenceAction => (SelectedSentences.Count, SelectedSentences.Count > 0 && SelectedSentences.All(s => s.IsCut)) switch
+    {
+        (0, _) => "Select what should go",
+        (1, false) => "Cut this sentence",
+        (1, true) => "Bring it back",
+        (var count, false) => $"Cut {count} sentences",
+        (var count, true) => $"Bring {count} sentences back",
+    };
+
+    public ICommand ListenCommand { get; }
+    public ICommand CutSentencesCommand { get; }
+
+    /// <summary>Cuts the selected sentences; when all of them are cut already, brings them back.</summary>
+    private void CutOrRestoreSentences()
+    {
+        if (_main.SelectedTake is not { } take)
+        {
+            return;
+        }
+
+        _main.Try(() =>
+        {
+            var sentences = SpokenSentences.Select(s => s.Sentence).ToList();
+            var numbers = SelectedSentences.Select(s => s.Number).ToList();
+            var edits = Items.Select(i => i.Proposal).ToList();
+            Apply(SelectedSentences.All(s => s.IsCut)
+                ? Sentences.Restore(sentences, numbers, edits, take.Id, take.DurationSeconds)
+                : Sentences.Cut(sentences, numbers, edits, take.Id, take.DurationSeconds));
+        });
+    }
+
+    /// <summary>Marks the sentence under the playhead. Returns it when it is another one than before.</summary>
+    public SentenceItem? MarkCurrent(double time)
+    {
+        var current = SpokenSentences.LastOrDefault(s => s.Start <= time + 0.05);
+        if (current is null or { IsCurrent: true })
+        {
+            return null;
+        }
+
+        foreach (var sentence in SpokenSentences)
+        {
+            sentence.IsCurrent = sentence == current;
+        }
+
+        return current;
+    }
+
+    private void ShowSentences(string transcriptPath, IReadOnlyList<EditProposal> edits)
+    {
+        HasTranscript = File.Exists(transcriptPath);
+        (string, DateTime)? file = HasTranscript ? (transcriptPath, File.GetLastWriteTimeUtc(transcriptPath)) : null;
+        if (file != _transcript)
+        {
+            _transcript = file;
+            SelectedSentences = [];
+            SpokenSentences.Clear();
+            foreach (var sentence in file is null ? [] : Sentences.Split(Transcript.FromJson(File.ReadAllText(transcriptPath))))
+            {
+                SpokenSentences.Add(new SentenceItem(sentence));
+            }
+        }
+
+        var cuts = edits.Where(e => e is { Kind: EditKind.Cut, Status: EditStatus.Accepted }).ToList();
+        foreach (var sentence in SpokenSentences)
+        {
+            sentence.Update(cuts);
+        }
+    }
+
+    /// <summary>Turns speech into text, and nothing else.</summary>
+    public async Task ListenAsync()
+    {
+        if (_main is not { SelectedProject: { } project, SelectedTake: { } take })
+        {
+            return;
+        }
+
+        _main.Setup.Check();
+        if (_main.Setup.IsSpeechMissing)
+        {
+            _main.Notify("Clapper needs speech to text for this. It runs on your PC.", "Set it up", () => _ = _main.Setup.InstallSpeechAsync());
+            return;
+        }
+
+        await _main.RunAsync("Listening to your take. This stays on your PC.", cancellation =>
+            new TranscriptionService(new ProcessRunner()).Transcribe(_store, project.Id, take.Id, cancellationToken: cancellation));
+        _main.RefreshTakes();
+    }
+
+    // ---------------------------------------------------------------- the camera
+
+    /// <summary>Puts the camera somewhere from a moment of the take on. Dragging it again later makes it move there.</summary>
+    public void PlaceCamera(double at, CameraLook look, EditRegion? region)
+    {
+        if (_main.SelectedTake is { } take)
+        {
+            _main.Try(() => Apply(CameraMoves.Place(Items.Select(i => i.Proposal).ToList(), take.Id, take.DurationSeconds, at, look, region)));
+        }
+    }
+
+    private void Apply(EditChange change)
+    {
+        if (_main.SelectedProject is { } project && !change.IsEmpty)
+        {
+            Change(change.Ids.ToList(), () => _store.Apply(project.Id, change));
+        }
+    }
+
+    // ---------------------------------------------------------------- commands
+
     public ICommand FindEditsCommand { get; }
     public ICommand AcceptCommand { get; }
     public ICommand RejectCommand { get; }
@@ -129,14 +277,15 @@ public sealed class ReviewViewModel : ObservableObject
 
             Segments = TimelineCompiler.Compile(take.Id, take.DurationSeconds, proposals);
             Titles = proposals.Where(p => p is { Kind: EditKind.Title, Status: EditStatus.Accepted }).ToList();
-            HasTranscript = File.Exists(_store.TranscriptPath(project.Id, take.Id));
+            _main.Try(() => ShowSentences(_store.TranscriptPath(project.Id, take.Id), proposals));
         }
 
         _selected = Items.FirstOrDefault(i => i.Id == selectedId);
         foreach (var name in new[]
         {
             nameof(Selected), nameof(WaitingCount), nameof(HasItems), nameof(HasWaiting), nameof(HasChapters),
-            nameof(HasTranscript), nameof(Summary), nameof(OutputDuration),
+            nameof(HasTranscript), nameof(Summary), nameof(OutputDuration), nameof(CanShowText), nameof(ShowsText), nameof(ShowsEdits),
+            nameof(ShowsNoEdits), nameof(ShowsSentences), nameof(ShowsNoText), nameof(CanAcceptAll), nameof(SentenceAction),
         })
         {
             OnPropertyChanged(name);
@@ -306,29 +455,17 @@ public sealed class ReviewViewModel : ObservableObject
     /// <summary>Saves an edit the user made by hand. It is their own decision, so it needs no review.</summary>
     public void Add(EditKind kind, double start, double end, EditRegion? region, string? text)
     {
-        if (_main is not { SelectedProject: { } project, SelectedTake: { } take })
+        if (_main.SelectedTake is not { } take)
         {
             return;
         }
 
-        var proposal = new EditProposal
+        Apply(new EditChange([EditChange.ByUser(take.Id, kind, start, end) with
         {
-            Id = $"user-{Guid.NewGuid().ToString("N")[..12]}",
-            TakeId = take.Id,
-            Kind = kind,
-            Start = Math.Round(start, 2),
-            End = Math.Round(end, 2),
             Region = region,
             Text = text,
             Speed = kind == EditKind.SpeedUp ? 4 : null,
-            Reason = "Added by you",
-            ProposedBy = "user",
-        };
-        Change([proposal.Id], () =>
-        {
-            _store.SaveProposal(project.Id, proposal);
-            _store.SetProposalStatus(project.Id, proposal.Id, EditStatus.Accepted);
-        });
+        }], []));
     }
 
     private void SaveText(ProposalItem item)

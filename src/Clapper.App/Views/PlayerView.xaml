@@ -12,8 +12,8 @@
                                       MediaOpened="Video_Opened" MediaEnded="Video_Ended" MediaFailed="Video_Failed"/>
                         <Canvas x:Name="Covers" IsHitTestVisible="False"/>
                     </Grid>
-                    <MediaElement x:Name="CameraVideo" LoadedBehavior="Manual" UnloadedBehavior="Manual" ScrubbingEnabled="True" IsMuted="True"
-                                  Stretch="UniformToFill" HorizontalAlignment="Right" VerticalAlignment="Bottom" Visibility="Collapsed" IsHitTestVisible="False"/>
+                    <controls:CameraView x:Name="Camera" ToolTip="Drag yourself anywhere. It counts from here on." ToolTipService.InitialShowDelay="900"
+                                         AutomationProperties.Name="Camera"/>
                     <Border x:Name="TitleBox" Background="#8C000000" Padding="14,8" HorizontalAlignment="Center" VerticalAlignment="Bottom"
                             Visibility="Collapsed" IsHitTestVisible="False">
                         <TextBlock x:Name="TitleText" Foreground="White" FontWeight="Bold"/>
@@ -37,6 +37,25 @@
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
                 <CheckBox x:Name="PreviewSwitch" Content="Show my edits" IsChecked="True" Margin="0,0,16,0" Checked="Preview_Changed" Unchecked="Preview_Changed"
                           ToolTip="Play the take the way the finished video will look"/>
+                <Button x:Name="CameraButton" Click="CameraMenu_Click" Margin="0,0,8,0" ToolTip="Where you are in the picture, from the playhead on"
+                        AutomationProperties.Name="Camera from here on">
+                    <Button.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="From here on" IsEnabled="False"/>
+                            <MenuItem Header="Bottom right" Tag="bottomRight" Click="PlaceCamera_Click"/>
+                            <MenuItem Header="Bottom left" Tag="bottomLeft" Click="PlaceCamera_Click"/>
+                            <MenuItem Header="Top right" Tag="topRight" Click="PlaceCamera_Click"/>
+                            <MenuItem Header="Top left" Tag="topLeft" Click="PlaceCamera_Click"/>
+                            <Separator/>
+                            <MenuItem Header="Full screen" Tag="full" Click="PlaceCamera_Click"/>
+                            <MenuItem Header="Hidden" Tag="hidden" Click="PlaceCamera_Click"/>
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE77B;" FontSize="12" Margin="0,0,7,0"/>
+                        <TextBlock Text="Camera"/>
+                    </StackPanel>
+                </Button>
                 <Button Click="AddEdit_Click" AutomationProperties.Name="Add an edit" ToolTip="Add a cut, zoom, title or chapter at the playhead">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="11" Margin="0,0,7,0"/>

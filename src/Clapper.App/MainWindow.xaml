@@ -1,6 +1,7 @@
 <Window x:Class="PatBaumgartner.Clapper.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:PatBaumgartner.Clapper.App.Controls"
         xmlns:views="clr-namespace:PatBaumgartner.Clapper.App.Views"
         Title="Clapper" Icon="Assets/clapper.ico"
         Width="1240" Height="800" MinWidth="1020" MinHeight="620"
@@ -139,10 +140,19 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <DockPanel Margin="2,0,2,10">
+                    <DockPanel Margin="2,0,2,10" MinHeight="32">
                         <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Accept all" Command="{Binding Review.AcceptAllCommand}"
-                                Visibility="{Binding Review.HasWaiting, Converter={StaticResource Show}}"/>
-                        <TextBlock Text="Edits" Style="{StaticResource Headline}" VerticalAlignment="Center"/>
+                                Visibility="{Binding Review.CanAcceptAll, Converter={StaticResource Show}}"/>
+                        <TextBlock DockPanel.Dock="Left" Text="Edits" Style="{StaticResource Headline}" VerticalAlignment="Center"
+                                   Visibility="{Binding Review.CanShowText, Converter={StaticResource Hide}}"/>
+                        <Border Background="{DynamicResource Fill}" CornerRadius="9" Padding="2" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                Visibility="{Binding Review.CanShowText, Converter={StaticResource Show}}">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton Style="{StaticResource Segment}" Content="Edits" IsChecked="{Binding Review.ShowsEdits}"/>
+                                <RadioButton Style="{StaticResource Segment}" Content="Text" IsChecked="{Binding Review.ShowsText}"
+                                             ToolTip="Read what you said and cut whole sentences"/>
+                            </StackPanel>
+                        </Border>
                     </DockPanel>
 
                     <!-- add an edit by hand -->
@@ -170,7 +180,7 @@
                     </Border>
 
                     <!-- nothing yet -->
-                    <StackPanel Grid.Row="2" VerticalAlignment="Center" Margin="12,0" Visibility="{Binding Review.HasItems, Converter={StaticResource Hide}}">
+                    <StackPanel Grid.Row="2" VerticalAlignment="Center" Margin="12,0" Visibility="{Binding Review.ShowsNoEdits, Converter={StaticResource Show}}">
                         <TextBlock Style="{StaticResource Icon}" Text="&#xE8C6;" FontSize="30" Foreground="{DynamicResource Secondary}"/>
                         <TextBlock Text="Let Clapper tidy up" Style="{StaticResource Headline}" HorizontalAlignment="Center" Margin="0,14,0,6"/>
                         <TextBlock Style="{StaticResource Note}" TextAlignment="Center"
@@ -179,6 +189,7 @@
 
                     <ListBox x:Name="EditList" Grid.Row="2" ItemsSource="{Binding Review.Items}" SelectedItem="{Binding Review.Selected}"
                              ItemContainerStyle="{StaticResource CardItem}" AutomationProperties.Name="Edits"
+                             Visibility="{Binding Review.ShowsEdits, Converter={StaticResource Show}}"
                              VirtualizingPanel.ScrollUnit="Pixel">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
@@ -220,13 +231,40 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
 
+                    <!-- the take as text -->
+                    <StackPanel Grid.Row="2" VerticalAlignment="Center" Margin="12,0" Visibility="{Binding Review.ShowsNoText, Converter={StaticResource Show}}">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8D2;" FontSize="30" Foreground="{DynamicResource Secondary}"/>
+                        <TextBlock Text="Edit by reading" Style="{StaticResource Headline}" HorizontalAlignment="Center" Margin="0,14,0,6"/>
+                        <TextBlock Style="{StaticResource Note}" TextAlignment="Center"
+                                   Text="Clapper writes down what you said. Then you cut whole sentences as if it was a text."/>
+                        <Button Content="Turn speech into text" Command="{Binding Review.ListenCommand}" Style="{StaticResource Primary}"
+                                HorizontalAlignment="Center" Margin="0,16,0,0" Padding="16,8"/>
+                    </StackPanel>
+
+                    <ListBox x:Name="TextList" Grid.Row="2" ItemsSource="{Binding Review.SpokenSentences}" SelectionMode="Extended"
+                             ItemContainerStyle="{StaticResource SentenceRow}" AutomationProperties.Name="What was said"
+                             Visibility="{Binding Review.ShowsSentences, Converter={StaticResource Show}}" SelectionChanged="TextList_SelectionChanged"
+                             PreviewMouseLeftButtonUp="TextList_Click" VirtualizingPanel.ScrollUnit="Pixel">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel>
+                                    <TextBlock Text="{Binding When}" Style="{StaticResource Note}" FontSize="11" Width="42" Margin="0,2,0,0"/>
+                                    <controls:SpokenText Runs="{Binding Runs}" TextWrapping="Wrap" LineHeight="20"/>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
                     <StackPanel Grid.Row="3" Margin="2,12,2,0">
                         <DockPanel Margin="0,0,0,10">
                             <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Copy chapters" Command="{Binding Review.CopyChaptersCommand}"
                                     Visibility="{Binding Review.HasChapters, Converter={StaticResource Show}}"/>
                             <TextBlock Text="{Binding Review.Summary}" Style="{StaticResource Note}" VerticalAlignment="Center"/>
                         </DockPanel>
-                        <Button Content="Suggest edits" Command="{Binding Review.FindEditsCommand}" Padding="14,9"/>
+                        <Button Content="Suggest edits" Command="{Binding Review.FindEditsCommand}" Padding="14,9"
+                                Visibility="{Binding Review.ShowsEdits, Converter={StaticResource Show}}"/>
+                        <Button Content="{Binding Review.SentenceAction}" Command="{Binding Review.CutSentencesCommand}" Padding="14,9" ToolTip="Delete"
+                                Visibility="{Binding Review.ShowsSentences, Converter={StaticResource Show}}"/>
                     </StackPanel>
                 </Grid>
             </Grid>
@@ -391,7 +429,8 @@
                         </ComboBox>
                         <TextBlock Grid.Row="2" Text="Camera" VerticalAlignment="Center" Margin="0,8,0,0"/>
                         <ComboBox Grid.Row="2" Grid.Column="1" Margin="0,8,0,0" ItemsSource="{Binding Export.CameraChoices}" SelectedItem="{Binding Export.Camera}"
-                                  AutomationProperties.Name="Camera position">
+                                  AutomationProperties.Name="Camera position"
+                                  ToolTip="Where you are, unless you moved yourself in the player">
                             <ComboBox.Style>
                                 <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
                                     <Style.Triggers>

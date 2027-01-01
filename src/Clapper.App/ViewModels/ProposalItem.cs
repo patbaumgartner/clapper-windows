@@ -21,6 +21,12 @@ public sealed class ProposalItem(EditProposal proposal, Action<ProposalItem> tex
         EditKind.Zoom => "Zoom in",
         EditKind.Blur => "Hide an area",
         EditKind.Chapter => "Chapter",
+        EditKind.Camera => Proposal.Camera switch
+        {
+            CameraLook.Full => "Camera full screen",
+            CameraLook.Hidden => "Camera hidden",
+            _ => "Camera moved",
+        },
         _ => "Title",
     };
 

@@ -92,6 +92,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get => _selectedProject;
         set
         {
+            if (_isFilling)
+            {
+                return;
+            }
+
             if (Set(ref _selectedProject, value, [nameof(HasProject)]))
             {
                 RefreshTakes();
@@ -105,6 +110,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get => _selectedTake;
         set
         {
+            if (_isFilling)
+            {
+                return;
+            }
+
             if (Set(ref _selectedTake, value, [nameof(HasTake), nameof(HasVideo)]))
             {
                 Review.Refresh();
@@ -146,14 +156,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public void RefreshProjects()
     {
         var selectedId = SelectedProject?.Id;
-        Projects.Clear();
-        foreach (var project in _store.ListProjects())
-        {
-            Projects.Add(new ProjectItem(project.Id, project.Name, project.TakeCount));
-        }
-
+        Fill(Projects, _store.ListProjects().Select(p => new ProjectItem(p.Id, p.Name, p.TakeCount)).ToList());
         OnPropertyChanged(nameof(HasProjects));
         SelectedProject = Projects.FirstOrDefault(p => p.Id == selectedId) ?? Projects.FirstOrDefault();
+        OnPropertyChanged(nameof(SelectedProject)); // the list may have lost the row while it was filled
     }
 
     public void RefreshTakes()
@@ -163,14 +169,45 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             ? _store.ListTakes(project.Id).Reverse().Select(t => ToItem(project.Id, t)).ToList()
             : [];
 
-        Takes.Clear();
-        foreach (var take in takes)
-        {
-            Takes.Add(take);
-        }
-
+        Fill(Takes, takes);
         SelectedTake = Takes.FirstOrDefault(t => t.Id == selectedId) ?? Takes.FirstOrDefault();
+        OnPropertyChanged(nameof(SelectedTake));
         Review.Refresh();
+    }
+
+    private bool _isFilling;
+
+    /// <summary>
+    /// Brings a list up to date and touches only what is different. A list box reports "nothing is
+    /// selected" while its row is exchanged; taken seriously, that would close the video in the player
+    /// and lose the playhead after every edit.
+    /// </summary>
+    private void Fill<T>(ObservableCollection<T> list, IReadOnlyList<T> items)
+    {
+        _isFilling = true;
+        try
+        {
+            for (var i = 0; i < items.Count; i++)
+            {
+                if (i == list.Count)
+                {
+                    list.Add(items[i]);
+                }
+                else if (!Equals(list[i], items[i]))
+                {
+                    list[i] = items[i];
+                }
+            }
+
+            while (list.Count > items.Count)
+            {
+                list.RemoveAt(list.Count - 1);
+            }
+        }
+        finally
+        {
+            _isFilling = false;
+        }
     }
 
     /// <summary>Reads the store again after something outside the app changed it.</summary>

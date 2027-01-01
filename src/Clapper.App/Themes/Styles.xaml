@@ -113,7 +113,7 @@
         <Setter Property="Tag" Value="{DynamicResource Fill}"/>
     </Style>
     <Style x:Key="Link" TargetType="Button" BasedOn="{StaticResource Quiet}">
-        <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+        <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
         <Setter Property="Padding" Value="8,4"/>
     </Style>
     <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource Quiet}">
@@ -172,7 +172,7 @@
                     <Border x:Name="Row" Background="Transparent" CornerRadius="8" Padding="10,8">
                         <DockPanel>
                             <TextBlock x:Name="Mark" DockPanel.Dock="Right" Style="{StaticResource Icon}" Text="&#xE73E;"
-                                       Foreground="{DynamicResource Accent}" Visibility="Hidden"/>
+                                       Foreground="{DynamicResource AccentText}" Visibility="Hidden"/>
                             <ContentPresenter/>
                         </DockPanel>
                     </Border>
@@ -323,6 +323,88 @@
         </Setter>
     </Style>
 
+    <Style x:Key="SentenceRow" TargetType="ListBoxItem">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+        <Setter Property="AutomationProperties.Name" Value="{Binding Summary}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Row" CornerRadius="8" Padding="10,7" Margin="2,0,2,1" Background="Transparent">
+                        <ContentPresenter/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding IsCurrent}" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Surface}"/></DataTrigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Fill}"/></Trigger>
+                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource AccentSoft}"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="Segment" TargetType="RadioButton">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="Part" CornerRadius="7" Padding="16,5" Background="Transparent">
+                        <TextBlock x:Name="Label" Text="{TemplateBinding Content}" HorizontalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Part" Property="Background" Value="{DynamicResource Raised}"/>
+                            <Setter TargetName="Label" Property="FontWeight" Value="SemiBold"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ================================ menu ================================ -->
+    <Style TargetType="ContextMenu">
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+        <Setter Property="HasDropShadow" Value="True"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContextMenu">
+                    <Border Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Padding="5" Margin="6">
+                        <Border.Effect><DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.2"/></Border.Effect>
+                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Border x:Name="Row" CornerRadius="6" Padding="12,6" MinWidth="150" Background="Transparent">
+                        <TextBlock x:Name="Label" Text="{TemplateBinding Header}" Foreground="{TemplateBinding Foreground}"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource AccentSoft}"/></Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource Secondary}"/>
+                            <Setter TargetName="Label" Property="FontSize" Value="11.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Separator"><Rectangle Height="1" Fill="{DynamicResource Line}" Margin="8,5"/></ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- ================================ scroll bar ================================ -->
     <Style TargetType="ScrollBar">
         <Setter Property="Width" Value="8"/>
@@ -349,7 +431,7 @@
     <Style TargetType="ProgressBar">
         <Setter Property="Height" Value="4"/>
         <Setter Property="Background" Value="{DynamicResource Fill}"/>
-        <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+        <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
         <Setter Property="BorderThickness" Value="0"/>
     </Style>
 
