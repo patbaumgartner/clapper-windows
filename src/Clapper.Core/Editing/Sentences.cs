@@ -6,7 +6,7 @@ namespace PatBaumgartner.Clapper.Core.Editing;
 /// <summary>One sentence of a take, numbered from 1 the way people count.</summary>
 public sealed record Sentence(int Number, double Start, double End, IReadOnlyList<TranscriptWord> Words)
 {
-    public string Text { get; } = string.Join(' ', Words.Select(w => w.Text.Trim()));
+    public string Text { get; } = Writing.Join(Words.Select(w => w.Text));
 }
 
 /// <summary>
@@ -51,7 +51,7 @@ public static class Sentences
         }
 
         // "am 3. Mai" in German, but "See you in week 3. Bye." in English.
-        var hasOrdinals = transcript.Language.StartsWith("de", StringComparison.OrdinalIgnoreCase);
+        var hasOrdinals = Writing.HasDottedOrdinals(transcript);
         var sentences = new List<Sentence>();
         var first = 0;
         for (var i = 0; i < words.Count; i++)
@@ -73,13 +73,18 @@ public static class Sentences
             return true;
         }
 
+        if (!Writing.EndsSentence(word.Text))
+        {
+            return false;
+        }
+
         var text = word.Text.Trim().TrimEnd('"', '\'', '”', '“', '»', '«', ')');
-        if (text.EndsWith('!') || text.EndsWith('?') || text.EndsWith('…'))
+        if (!text.EndsWith('.'))
         {
             return true;
         }
 
-        if (!text.EndsWith('.') || Abbreviations.Contains(text.TrimStart('(')))
+        if (Abbreviations.Contains(text.TrimStart('(')))
         {
             return false;
         }

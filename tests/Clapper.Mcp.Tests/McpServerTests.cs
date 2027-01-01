@@ -541,6 +541,14 @@ public class McpServerTests : IDisposable
         Assert.Equal([EditKind.Camera, EditKind.Cut], proposals.Select(p => p.Kind).OrderDescending());
         Assert.All(proposals, p => Assert.Equal(EditStatus.Proposed, p.Status));
         Assert.Equal(0.5, proposals.Single(p => p.Kind == EditKind.Camera).Region!.Value.Height, 0.001);
+
+        var firstWord = _store.LoadTranscript(project.Id, take.Id)!.Words[0];
+        Assert.False(CallTool("correct_transcript", With(("wrong", firstWord.Text), ("right", "Clapper")))["isError"]!.GetValue<bool>());
+        Assert.False(CallTool("correct_transcript", With(("sentence", 1), ("text", "Clapper listens.")))["isError"]!.GetValue<bool>());
+        Assert.Contains("Clapper listens.", CallTool("get_sentences", With())["content"]![0]!["text"]!.GetValue<string>());
+        Assert.Equal(firstWord.Start, _store.LoadTranscript(project.Id, take.Id)!.Words[0].Start);
+        Assert.True(CallTool("correct_transcript", With(("sentence", 1)))["isError"]!.GetValue<bool>());
+        Assert.True(CallTool("correct_transcript", With(("sentence", 99), ("text", "x")))["isError"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -606,7 +614,7 @@ public class McpServerTests : IDisposable
         Assert.Contains("propose_chapter", names);
         Assert.Contains("log_event", names);
         Assert.Contains("flag_retake", names);
-        Assert.Equal(27, names.Count); // docs/mcp-tools.md lists every one of them
+        Assert.Equal(28, names.Count); // docs/mcp-tools.md lists every one of them
     }
 
     private JsonNode CallTool(string name, JsonObject arguments) =>

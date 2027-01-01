@@ -17,8 +17,8 @@ public sealed record TranscriptionOptions
     /// <summary>Path of a model file; wins over <see cref="Model"/>.</summary>
     public string? ModelPath { get; init; }
 
-    /// <summary>Spoken language such as "en" or "de"; "auto" lets whisper listen first.</summary>
-    public string Language { get; init; } = "auto";
+    /// <summary>Spoken language such as "en", "de" or "de-CH"; "auto" lets whisper listen first.</summary>
+    public string Language { get; init; } = SpokenLanguages.Detect;
 }
 
 /// <summary>Local speech to text: ffmpeg extracts the audio, whisper.cpp writes down the words. Nothing is uploaded.</summary>
@@ -45,7 +45,8 @@ public sealed class TranscriptionService(IProcessRunner runner, string? ffmpegPa
         var videoPath = ExportService.ResolveVideoPath(store, project, take);
         var whisper = options.WhisperPath ?? ToolLocator.Whisper ?? throw new InvalidOperationException(
             $"whisper.cpp was not found. {ToolLocator.WhisperInstallHint}");
-        var model = options.ModelPath ?? FindModel(options.Model);
+        var language = SpokenLanguages.ToWhisper(options.Language);
+        var model = options.ModelPath ?? FindModel(options.Model, language);
 
         var workFile = Path.Combine(Path.GetTempPath(), $"clapper-whisper-{Guid.NewGuid():N}");
         try
@@ -56,10 +57,10 @@ public sealed class TranscriptionService(IProcessRunner runner, string? ffmpegPa
                 "The audio could not be extracted", cancellationToken);
 
             // -ojf writes a time for every token; that is where word timings come from.
-            RunOrExplain(whisper, ["-m", model, "-f", workFile + ".wav", "-l", options.Language, "-ojf", "-of", workFile],
+            RunOrExplain(whisper, ["-m", model, "-f", workFile + ".wav", "-l", language, "-ojf", "-of", workFile],
                 "whisper failed", cancellationToken);
 
-            var transcript = WhisperTranscriptParser.Parse(File.ReadAllText(workFile + ".json"), options.Language);
+            var transcript = WhisperTranscriptParser.ParseFile(workFile + ".json", language);
             transcript.Words = SpeechAligner.Align(transcript.Words, SpeechAligner.ParseSilences(extracted.StdErr));
             store.SaveTranscript(projectId, takeId, transcript);
             take.Status = TakeStatus.Transcribed;
@@ -75,13 +76,16 @@ public sealed class TranscriptionService(IProcessRunner runner, string? ffmpegPa
     }
 
     /// <summary>The model file to use, or an error that says where to get one.</summary>
-    public static string FindModel(string? name = null) =>
-        TryFindModel(name) ?? throw new InvalidOperationException(
+    public static string FindModel(string? name = null, string language = SpokenLanguages.Detect) =>
+        TryFindModel(name, language) ?? throw new InvalidOperationException(
             $"No whisper model{(name is null ? string.Empty : $" '{name}'")} found. Get one with: clapper setup whisper. "
             + $"Or put another ggml model into {ModelDirectory}");
 
-    /// <summary>The model file to use, or null when there is none.</summary>
-    public static string? TryFindModel(string? name = null)
+    /// <summary>
+    /// The model file to use, or null when there is none. Models called "….en" only understand English,
+    /// so they are left alone when another one is there, and never used for another language.
+    /// </summary>
+    public static string? TryFindModel(string? name = null, string language = SpokenLanguages.Detect)
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string[] directories =
@@ -98,9 +102,15 @@ public sealed class TranscriptionService(IProcessRunner runner, string? ffmpegPa
             .ToList();
 
         return name is null
-            ? models.MaxBy(f => new FileInfo(f).Length) // whisper models get better with size
+            ? models
+                .Where(f => !IsEnglishOnly(f) || language is "en" or SpokenLanguages.Detect)
+                .OrderBy(f => IsEnglishOnly(f) && language != "en")
+                .ThenByDescending(f => new FileInfo(f).Length) // whisper models get better with size
+                .FirstOrDefault()
             : models.FirstOrDefault(f => string.Equals(Path.GetFileNameWithoutExtension(f), name, StringComparison.OrdinalIgnoreCase));
     }
+
+    internal static bool IsEnglishOnly(string modelPath) => Path.GetFileName(modelPath).Contains(".en", StringComparison.OrdinalIgnoreCase);
 
     private ProcessResult RunOrExplain(string fileName, IEnumerable<string> arguments, string problem, CancellationToken cancellationToken)
     {

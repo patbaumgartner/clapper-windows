@@ -7,11 +7,8 @@ namespace PatBaumgartner.Clapper.Core.Editing;
 /// <summary>Tunables for the rough-cut engine. Defaults follow the way coding tutorials are recorded.</summary>
 public sealed class RoughCutOptions
 {
-    /// <summary>Filler words removed from speech, lower case, punctuation is ignored when matching.</summary>
-    public IReadOnlyList<string> Fillers { get; init; } =
-    [
-        "um", "uh", "uhm", "erm", "äh", "eh", "öh", "em", "ehm", "öhm", "ähm", "hm", "hmm", "mh", "mhm",
-    ];
+    /// <summary>Filler words removed from speech; punctuation and case are ignored. Null takes those of the spoken language.</summary>
+    public IReadOnlyList<string>? Fillers { get; init; }
 
     public bool RemoveFillers { get; init; } = true;
 
@@ -207,7 +204,7 @@ public static class RoughCutEngine
 
     private static void AddFillerCuts(Transcript transcript, RoughCutOptions opts, List<EditProposal> candidates)
     {
-        var fillers = new HashSet<string>(opts.Fillers, StringComparer.OrdinalIgnoreCase);
+        var fillers = opts.Fillers is { } own ? new HashSet<string>(own, StringComparer.OrdinalIgnoreCase) : SpeechHabits.Fillers(transcript);
         for (var i = 0; i < transcript.Words.Count; i++)
         {
             var word = transcript.Words[i];
@@ -230,7 +227,8 @@ public static class RoughCutEngine
         {
             var previous = Normalize(transcript.Words[i - 1].Text);
             var current = Normalize(transcript.Words[i].Text);
-            if (previous.Length < 2 || !string.Equals(previous, current, StringComparison.OrdinalIgnoreCase))
+            if (previous.Length < 2 || !string.Equals(previous, current, StringComparison.OrdinalIgnoreCase)
+                || SpeechHabits.IsMeantTwice(transcript, current))
             {
                 continue;
             }
@@ -444,7 +442,7 @@ public static class RoughCutEngine
             // Pattern 1 — the do-over: the retry starts the way the failed attempt started, and goes
             // further. The attempt breaks off mid-sentence. Whisper likes to end it with a period
             // anyway; then the retry has to repeat all of it to count.
-            var breaksOff = !previous.Text.TrimEnd().EndsWithAnyOf('.', '!', '?')
+            var breaksOff = !Writing.EndsSentence(previous.Text)
                 || currentTokens.Take(previousTokens.Count).SequenceEqual(previousTokens, StringComparer.OrdinalIgnoreCase);
             if (sharedPrefix && currentTokens.Count > previousTokens.Count && breaksOff)
             {
@@ -634,7 +632,7 @@ public static class RoughCutEngine
         var start = 0;
         for (var i = 0; i < words.Count; i++)
         {
-            var endsSentence = words[i].Text.TrimEnd().EndsWithAnyOf('.', '!', '?');
+            var endsSentence = Writing.EndsSentence(words[i].Text);
             if (!endsSentence || i == start)
             {
                 continue;
@@ -644,7 +642,7 @@ public static class RoughCutEngine
             {
                 Start = words[start].Start,
                 End = words[i].End,
-                Text = string.Join(' ', words.Skip(start).Take(i - start + 1).Select(w => w.Text)),
+                Text = Writing.Join(words.Skip(start).Take(i - start + 1).Select(w => w.Text)),
             });
             start = i + 1;
         }
@@ -655,7 +653,7 @@ public static class RoughCutEngine
             {
                 Start = words[start].Start,
                 End = words[^1].End,
-                Text = string.Join(' ', words.Skip(start).Select(w => w.Text)),
+                Text = Writing.Join(words.Skip(start).Select(w => w.Text)),
             });
         }
 
@@ -666,21 +664,5 @@ public static class RoughCutEngine
     {
         var trimmed = command.Trim();
         return trimmed.Length <= 60 ? trimmed : trimmed[..57] + "...";
-    }
-}
-
-internal static class StringExtensions
-{
-    public static bool EndsWithAnyOf(this string value, params char[] suffixes)
-    {
-        foreach (var suffix in suffixes)
-        {
-            if (value.EndsWith(suffix))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

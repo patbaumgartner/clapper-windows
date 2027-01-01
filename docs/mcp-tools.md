@@ -1,6 +1,6 @@
 # MCP tools
 
-`clapper mcp` serves these 27 tools over standard input and output. They work on the same files as the app and the command line.
+`clapper mcp` serves these 28 tools over standard input and output. They work on the same files as the app and the command line.
 
 - **Times** are seconds from the start of the take. Numbers may be sent as numbers or as text.
 - **Regions** (`x`, `y`, `width`, `height`) are fractions of the frame from 0 to 1. A region that sticks out of the frame is refused.

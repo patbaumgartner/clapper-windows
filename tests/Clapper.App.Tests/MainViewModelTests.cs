@@ -466,6 +466,42 @@ public sealed class MainViewModelTests : IDisposable
     }
 
     [Fact]
+    public void A_misheard_word_is_corrected_here_and_on_request_everywhere()
+    {
+        var review = OpenLecture();
+        _store.SaveTranscript(_main.SelectedProject!.Id, _main.SelectedTake!.Id, new Transcript
+        {
+            Words = "Scram is fun. We like scram. Bye now.".Split(' ')
+                .Select((word, i) => new TranscriptWord { Start = i, End = i + 0.8, Text = word }).ToList(),
+        });
+        review.Refresh();
+        var (first, last) = (review.SpokenSentences[0], review.SpokenSentences[2]);
+
+        review.StartCorrecting(first);
+        Assert.Equal("Scram is fun.", first.Draft);
+        review.FinishCorrecting(first, save: false);
+        Assert.False(first.IsCorrecting);
+        Assert.False(review.StepBackCommand.CanExecute(null));
+
+        review.StartCorrecting(first);
+        first.Draft = "Scrum is fun.";
+        review.FinishCorrecting(first, save: true);
+        Assert.Equal(["Scrum is fun.", "We like scram.", "Bye now."], review.SpokenSentences.Select(s => s.Sentence.Text));
+        Assert.Same(last, review.SpokenSentences[2]);
+        Assert.Equal("“Scram” is in 1 more place.", _main.Notice);
+
+        _main.NoticeActionCommand.Execute(null);
+        Assert.Equal("We like Scrum.", review.SpokenSentences[1].Sentence.Text);
+
+        review.StepBackCommand.Execute(null);
+        Assert.Equal("We like scram.", review.SpokenSentences[1].Sentence.Text);
+        review.StepBackCommand.Execute(null);
+        Assert.Equal("Scram is fun.", review.SpokenSentences[0].Sentence.Text);
+        review.StepForwardCommand.Execute(null);
+        Assert.Equal("Scrum is fun.", review.SpokenSentences[0].Sentence.Text);
+    }
+
+    [Fact]
     public void Single_words_that_are_cut_show_inside_their_sentence()
     {
         var review = OpenLecture();

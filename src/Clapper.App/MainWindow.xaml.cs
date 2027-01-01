@@ -136,7 +136,7 @@ public partial class MainWindow : Window, IShell, IDisposable
     {
         if (e.Key == Key.Escape)
         {
-            if (Player.CancelDrag())
+            if (Player.CancelDrag() || Keyboard.FocusedElement is TextBox { DataContext: SentenceItem })
             {
                 return;
             }
@@ -180,6 +180,9 @@ public partial class MainWindow : Window, IShell, IDisposable
                 break;
             case Key.O:
                 Player.MoveSelectedEdge(start: false);
+                break;
+            case Key.F2 when _main.Review is { ShowsSentences: true, SelectedSentences: [var sentence] }:
+                _main.Review.StartCorrecting(sentence);
                 break;
             case Key.Delete when TextList.IsKeyboardFocusWithin:
                 _main.Review.CutSentencesCommand.Execute(null);
@@ -258,6 +261,52 @@ public partial class MainWindow : Window, IShell, IDisposable
             && e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(TextList, source) is ListBoxItem)
         {
             Player.SeekTo(sentence.Start);
+        }
+    }
+
+    private void TextList_DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source and not TextBox
+            && ItemsControl.ContainerFromElement(TextList, source) is ListBoxItem { DataContext: SentenceItem { IsCorrecting: false } sentence })
+        {
+            Player.Pause();
+            _main.Review.StartCorrecting(sentence);
+            e.Handled = true;
+        }
+    }
+
+    private void Correction_Shown(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is TextBox { IsVisible: true } box)
+        {
+            // The box takes the focus only once it has been laid out.
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                box.Focus();
+                box.CaretIndex = box.Text.Length;
+            });
+        }
+    }
+
+    private void Correction_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Enter or Key.Escape && sender is TextBox { DataContext: SentenceItem sentence })
+        {
+            e.Handled = true;
+            var index = TextList.Items.IndexOf(sentence);
+            _main.Review.FinishCorrecting(sentence, save: e.Key == Key.Enter);
+            TextList.SelectedIndex = index;
+            TextList.UpdateLayout();
+            (TextList.ItemContainerGenerator.ContainerFromIndex(index) as UIElement)?.Focus(); // the arrow keys go on from here
+        }
+    }
+
+    /// <summary>Clicking somewhere else keeps what was typed, as everywhere in the app.</summary>
+    private void Correction_Left(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is TextBox { DataContext: SentenceItem { IsCorrecting: true } sentence })
+        {
+            _main.Review.FinishCorrecting(sentence, save: true);
         }
     }
 

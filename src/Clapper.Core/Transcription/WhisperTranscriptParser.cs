@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using PatBaumgartner.Clapper.Core.Domain;
 
@@ -12,8 +13,18 @@ namespace PatBaumgartner.Clapper.Core.Transcription;
 /// </summary>
 public static class WhisperTranscriptParser
 {
+    /// <summary>
+    /// Parses the file whisper.cpp wrote. Its tokens are bytes, and a Chinese character or an emoji can
+    /// be spread over two of them, which is not valid text. So the file is read byte by byte and becomes
+    /// text only when the bytes of a word are together again.
+    /// </summary>
+    public static Transcript ParseFile(string path, string language = "auto") =>
+        Parse(File.ReadAllText(path, Encoding.Latin1), language, bytes => Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(bytes)));
+
     /// <summary>Parses whisper.cpp JSON. Throws <see cref="InvalidDataException"/> on unexpected shapes.</summary>
-    public static Transcript Parse(string json, string language = "auto")
+    public static Transcript Parse(string json, string language = "auto") => Parse(json, language, text => text);
+
+    private static Transcript Parse(string json, string language, Func<string, string> decode)
     {
         using var document = JsonDocument.Parse(json);
         if (!document.RootElement.TryGetProperty("transcription", out var transcription)
@@ -27,7 +38,7 @@ public static class WhisperTranscriptParser
         foreach (var segment in transcription.EnumerateArray())
         {
             var text = segment.TryGetProperty("text", out var textElement) ? textElement.GetString() ?? string.Empty : string.Empty;
-            text = text.Trim();
+            text = decode(text).Trim();
             if (text.Length == 0)
             {
                 continue;
@@ -35,7 +46,7 @@ public static class WhisperTranscriptParser
 
             var (start, end) = SegmentTimes(segment);
             transcript.Segments.Add(new TranscriptSegment { Start = start, End = end, Text = text });
-            if (!TryAddTimedWords(transcript.Words, segment))
+            if (!TryAddTimedWords(transcript.Words, segment, decode))
             {
                 AddWordsWithSpreadTiming(transcript.Words, text, start, end);
             }
@@ -51,9 +62,10 @@ public static class WhisperTranscriptParser
 
     /// <summary>
     /// Joins whisper's tokens into words: a token that starts with a space starts a word, the rest
-    /// ("ing", ",") continue it. Returns false when there are no usable token times.
+    /// ("ing", ",") continue it. Where the script has no spaces, every token is a word. Returns false
+    /// when there are no usable token times.
     /// </summary>
-    private static bool TryAddTimedWords(List<TranscriptWord> words, JsonElement segment)
+    private static bool TryAddTimedWords(List<TranscriptWord> words, JsonElement segment, Func<string, string> decode)
     {
         if (!segment.TryGetProperty("tokens", out var tokens) || tokens.ValueKind != JsonValueKind.Array)
         {
@@ -61,21 +73,31 @@ public static class WhisperTranscriptParser
         }
 
         var timed = new List<TranscriptWord>();
+        var unfinished = string.Empty;
+        var unfinishedSince = 0.0;
         foreach (var token in tokens.EnumerateArray())
         {
-            var text = token.TryGetProperty("text", out var textElement) ? textElement.GetString() ?? string.Empty : string.Empty;
-            if (text.Length == 0 || text.StartsWith("[_", StringComparison.Ordinal) || !token.TryGetProperty("offsets", out _))
+            var raw = token.TryGetProperty("text", out var textElement) ? textElement.GetString() ?? string.Empty : string.Empty;
+            if (raw.Length == 0 || raw.StartsWith("[_", StringComparison.Ordinal) || !token.TryGetProperty("offsets", out _))
             {
                 continue; // "[_BEG_]" and friends are markers, not speech
             }
 
-            if (text.Contains('\uFFFD'))
+            var (start, end) = SegmentTimes(token);
+            if (unfinished.Length > 0)
             {
-                return false; // a character was split over two tokens; the segment text has it whole
+                start = unfinishedSince;
             }
 
-            var (start, end) = SegmentTimes(token);
-            if (timed.Count == 0 || text.StartsWith(' '))
+            var text = decode(unfinished + raw);
+            if (text.Contains('\uFFFD'))
+            {
+                (unfinished, unfinishedSince) = (unfinished + raw, start); // half a character; the next token has the rest
+                continue;
+            }
+
+            unfinished = string.Empty;
+            if (timed.Count == 0 || text.StartsWith(' ') || !Writing.ContinuesWord(timed[^1].Text, text))
             {
                 timed.Add(new TranscriptWord { Start = start, End = end, Text = text.Trim() });
             }
@@ -84,6 +106,11 @@ public static class WhisperTranscriptParser
                 var word = timed[^1];
                 timed[^1] = new TranscriptWord { Start = word.Start, End = Math.Max(word.End, end), Text = word.Text + text.TrimEnd() };
             }
+        }
+
+        if (unfinished.Length > 0)
+        {
+            return false; // a character that never got whole; the segment text has it
         }
 
         timed.RemoveAll(w => w.Text.Length == 0);
@@ -127,8 +154,8 @@ public static class WhisperTranscriptParser
     /// </summary>
     internal static void AddWordsWithSpreadTiming(List<TranscriptWord> words, string text, double start, double end)
     {
-        var tokens = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (tokens.Length == 0)
+        var tokens = Writing.Pieces(text);
+        if (tokens.Count == 0)
         {
             return;
         }

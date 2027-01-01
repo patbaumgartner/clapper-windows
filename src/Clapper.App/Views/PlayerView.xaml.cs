@@ -164,7 +164,7 @@ public partial class PlayerView : UserControl
         CompositionTarget.Rendering += OnFrame;
     }
 
-    private void Pause()
+    public void Pause()
     {
         if (!_isPlaying)
         {

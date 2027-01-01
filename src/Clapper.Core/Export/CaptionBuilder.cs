@@ -90,15 +90,15 @@ public static class CaptionBuilder
     private static bool StartsNewCue(List<CaptionCue> line, CaptionCue next)
     {
         var last = line[^1];
-        var length = line.Sum(w => w.Text.Length + 1) + next.Text.Length;
-        return last.Text.EndsWithAnyOf('.', '!', '?')
+        var length = Writing.Width(Writing.Join(line.Select(w => w.Text).Append(next.Text)));
+        return Writing.EndsSentence(last.Text)
             || length > MaxCharacters
             || next.Start - last.End > GapThatSplits
             || next.End - line[0].Start > MaxSeconds;
     }
 
     private static CaptionCue Join(List<CaptionCue> line) =>
-        new(line[0].Start, line[^1].End, string.Join(' ', line.Select(w => w.Text)));
+        new(line[0].Start, line[^1].End, Writing.Join(line.Select(w => w.Text)));
 
     /// <summary>Holds very short cues long enough to read, without running into the next one.</summary>
     private static List<CaptionCue> KeepReadable(List<CaptionCue> cues)
@@ -120,19 +120,26 @@ public static class CaptionBuilder
     /// <summary>Breaks a long caption into two lines of similar length.</summary>
     private static string Wrap(string text)
     {
-        if (text.Length <= MaxCharacters / 2 + 6)
+        if (Writing.Width(text) <= MaxCharacters / 2 + 6)
         {
             return text;
         }
 
+        // After a space, or after a mark where the script has no spaces, or between any two of its characters.
         var middle = text.Length / 2;
-        var breakAt = Enumerable.Range(0, text.Length)
-            .Where(i => text[i] == ' ')
-            .OrderBy(i => Math.Abs(i - middle))
+        var breakAt = Enumerable.Range(1, text.Length - 1)
+            .Where(i => text[i] == ' ' || CanBreakBefore(text, i))
+            .OrderBy(i => Math.Abs(i - middle) + (text[i] == ' ' || Writing.Punctuation.Contains(text[i - 1]) ? 0 : text.Length / 6))
             .DefaultIfEmpty(-1)
             .First();
-        return breakAt < 0 ? text : text[..breakAt] + "\n" + text[(breakAt + 1)..];
+        return breakAt < 0 ? text : text[..breakAt] + "\n" + text[breakAt..].TrimStart();
     }
+
+    private static bool CanBreakBefore(string text, int i) =>
+        Writing.IsUnspaced(text[i - 1]) && Writing.IsUnspaced(text[i])
+        && !Writing.Punctuation.Contains(text[i])
+        && !char.IsLowSurrogate(text[i])
+        && char.GetUnicodeCategory(text[i]) is not (UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark);
 
     private static string Timestamp(double seconds, char separator)
     {

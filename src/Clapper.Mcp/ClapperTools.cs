@@ -120,6 +120,15 @@ public static class ClapperTools
                     ("sentences", ToolArgs.StringProperty("Numbers and ranges, e.g. \"3,7-9\"."), true),
                     ("reason", ToolArgs.StringProperty("Why; shown to the user."), true)),
                 ctx.ProposeSentenceCuts),
+            new Tool("correct_transcript", "Puts right what speech to text misheard, such as names and technical terms. Captions and sentences use the new text; the times of the words and the video stay as they are. Give sentence and text for one sentence, or wrong and right for a word everywhere. It applies at once, so use it after the user agrees, never on your own.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false),
+                    ("sentence", ToolArgs.NumberProperty("Number of the sentence in get_sentences."), false),
+                    ("text", ToolArgs.StringProperty("The whole sentence as it was really said."), false),
+                    ("wrong", ToolArgs.StringProperty("The word, or the few in a row, that were misheard."), false),
+                    ("right", ToolArgs.StringProperty("What it should be."), false)),
+                ctx.CorrectTranscript),
             new Tool("propose_chapter", "Proposes a chapter marker at a point in time. Chapters are embedded into exported MP4s (mapped to output time) and printed as YouTube description lines by `clapper chapters --youtube`.",
                 ToolArgs.ObjectSchema(
                     ("projectId", ToolArgs.StringProperty("Project id."), true),
@@ -474,9 +483,35 @@ public static class ClapperTools
                 : $"Proposed {change.Saved.Count} cut(s): {reason}. Awaiting the user.");
         }
 
-        private IReadOnlyList<Sentence> ReadSentences(Project project, TakeMeta take) =>
-            Sentences.Split(Store.LoadTranscript(project.Id, take.Id)
-                ?? throw new ToolParameterException($"Take '{take.Id}' has no transcript yet. Run transcribe first."));
+        public ToolOutcome CorrectTranscript(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+            var transcript = ReadTranscript(project, take);
+            if (ToolArgs.GetStringOrNull(args, "wrong") is { } wrong && ToolArgs.GetStringOrNull(args, "right") is { } right)
+            {
+                var (everywhere, count) = Explain(() => Corrections.Everywhere(transcript, new Misheard(wrong, right)));
+                if (count > 0)
+                {
+                    Store.SaveTranscript(project.Id, take.Id, everywhere);
+                }
+
+                return ToolOutcome.Ok($"Corrected \"{wrong}\" to \"{right}\" in {count} place(s).");
+            }
+
+            if (ToolArgs.GetDoubleOrNull(args, "sentence") is not { } number || ToolArgs.GetStringOrNull(args, "text") is not { } text)
+            {
+                throw new ToolParameterException("Give sentence and text, or wrong and right.");
+            }
+
+            Store.SaveTranscript(project.Id, take.Id, Explain(() => Corrections.Sentence(transcript, (int)number, text)));
+            return ToolOutcome.Ok($"Corrected sentence {(int)number}. Read get_sentences again before the next one; the numbers can move.");
+        }
+
+        private IReadOnlyList<Sentence> ReadSentences(Project project, TakeMeta take) => Sentences.Split(ReadTranscript(project, take));
+
+        private Transcript ReadTranscript(Project project, TakeMeta take) =>
+            Store.LoadTranscript(project.Id, take.Id)
+                ?? throw new ToolParameterException($"Take '{take.Id}' has no transcript yet. Run transcribe first.");
 
         /// <summary>A wrong value from the agent comes back as an explanation it can act on.</summary>
         private static T Explain<T>(Func<T> read)

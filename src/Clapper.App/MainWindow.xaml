@@ -244,12 +244,19 @@
                     <ListBox x:Name="TextList" Grid.Row="2" ItemsSource="{Binding Review.SpokenSentences}" SelectionMode="Extended"
                              ItemContainerStyle="{StaticResource SentenceRow}" AutomationProperties.Name="What was said"
                              Visibility="{Binding Review.ShowsSentences, Converter={StaticResource Show}}" SelectionChanged="TextList_SelectionChanged"
-                             PreviewMouseLeftButtonUp="TextList_Click" VirtualizingPanel.ScrollUnit="Pixel">
+                             PreviewMouseLeftButtonUp="TextList_Click" MouseDoubleClick="TextList_DoubleClick"
+                             ToolTipService.InitialShowDelay="900" ToolTip="Double-click a sentence, or press F2, to correct what was misheard" VirtualizingPanel.ScrollUnit="Pixel">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <DockPanel>
                                     <TextBlock Text="{Binding When}" Style="{StaticResource Note}" FontSize="11" Width="42" Margin="0,2,0,0"/>
-                                    <controls:SpokenText Runs="{Binding Runs}" TextWrapping="Wrap" LineHeight="20"/>
+                                    <Grid>
+                                        <controls:SpokenText Runs="{Binding Runs}" TextWrapping="Wrap" LineHeight="20"
+                                                             Visibility="{Binding IsCorrecting, Converter={StaticResource Hide}}"/>
+                                        <TextBox Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" Padding="6,4" Margin="-7,-5,0,-5"
+                                                 AutomationProperties.Name="What was really said" Visibility="{Binding IsCorrecting, Converter={StaticResource Show}}"
+                                                 IsVisibleChanged="Correction_Shown" PreviewKeyDown="Correction_KeyDown" LostKeyboardFocus="Correction_Left"/>
+                                    </Grid>
                                 </DockPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>

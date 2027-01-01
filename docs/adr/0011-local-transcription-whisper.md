@@ -43,3 +43,14 @@ The language is passed on to whisper and detected by default. Before, `--languag
 Without `--model`, the largest installed model is used.
 
 `clapper setup whisper`, the app and the installer fetch whisper.cpp and a model, see [ADR-0018](0018-setup-and-installer.md).
+
+## Amended in 0.5.0
+
+Real speech in German, French, Portuguese, Russian, Japanese, Chinese, Korean, Hindi and Arabic showed that whisper was not the limit, but what
+Clapper did with its words:
+
+- **Filler words belong to a language** (`SpeechHabits`). "um" is a sound in English, a word in German and Portuguese. An unknown language only loses sounds
+  that are a word nowhere.
+- **Scripts without spaces** (`Writing`): every token of whisper is a word of its own there. Whisper's tokens are bytes and can split a character, so its
+  output is read as bytes and decoded once a word is complete.
+- **The language can be chosen in the app**, because detection only hears the first half minute.

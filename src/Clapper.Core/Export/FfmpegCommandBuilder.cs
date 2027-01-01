@@ -527,7 +527,7 @@ public static class FfmpegCommandBuilder
         var fontSize = TitleFontSize(text, profile);
         var margin = Math.Max(12, profile.Height / 14);
 
-        return $"drawtext={TitleFont(brandKit)}"
+        return $"drawtext={TitleFont(brandKit, text)}"
             + $"text={EscapeFilterValue(text)}:expansion=none"
             + $":fontsize={Int(fontSize)}:fontcolor=white:box=1"
             + $":boxcolor={BrandColor(brandKit)}@0.55:boxborderw={Int(Math.Max(6, fontSize / 3))}"
@@ -540,18 +540,18 @@ public static class FfmpegCommandBuilder
     {
         const double averageGlyphWidth = 0.58;
         var preferred = Math.Min(profile.Width, profile.Height) / 18;
-        var widest = (int)(profile.Width * 0.86 / (Math.Max(1, text.Length) * averageGlyphWidth));
+        var widest = (int)(profile.Width * 0.86 / (Math.Max(1, Writing.Width(text)) * averageGlyphWidth));
         return Math.Max(12, Math.Min(preferred, widest));
     }
 
-    private static string TitleFont(BrandKit? brandKit)
+    private static string TitleFont(BrandKit? brandKit, string text)
     {
         if (!string.IsNullOrWhiteSpace(brandKit?.FontFamily))
         {
             return $"font={EscapeFilterValue(brandKit.FontFamily)}:";
         }
 
-        return ResolveTitleFont() is { } file ? $"fontfile={EscapeFilterValue(file)}:" : string.Empty;
+        return ResolveTitleFont(text) is { } file ? $"fontfile={EscapeFilterValue(file)}:" : string.Empty;
     }
 
     /// <summary>The brand's primary color as an ffmpeg color literal ("0xRRGGBB"), or black without a valid one.</summary>
@@ -577,16 +577,17 @@ public static class FfmpegCommandBuilder
     /// A bold system font for titles, resolved at build time. When nothing is found, drawtext falls
     /// back to its own default (fontconfig), which is fine on most builds.
     /// </summary>
-    internal static string? ResolveTitleFont()
+    internal static string? ResolveTitleFont(string text = "")
     {
-        foreach (var candidate in new[]
-        {
+        foreach (var candidate in (string[])
+        [
+            .. FontsFor(text),
             @"C:\Windows\Fonts\segoeuib.ttf", // Segoe UI Bold — every Windows 10/11 install
             @"C:\Windows\Fonts\arialbd.ttf",  // Arial Bold fallback
             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", // Ubuntu CI
             "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",             // Arch
             "/System/Library/Fonts/Supplemental/Arial Bold.ttf",    // macOS dev machines
-        })
+        ])
         {
             if (File.Exists(candidate))
             {
@@ -595,6 +596,23 @@ public static class FfmpegCommandBuilder
         }
 
         return null;
+    }
+
+    /// <summary>drawtext uses one font for everything, so the title needs one that has its letters.</summary>
+    private static string[] FontsFor(string text)
+    {
+        bool Has(char from, char to) => text.Any(c => c >= from && c <= to);
+        const string windows = @"C:\Windows\Fonts\";
+        const string noto = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc";
+        return true switch
+        {
+            _ when Has('\u3040', '\u30FF') => [windows + "YuGothB.ttc", windows + "meiryob.ttc", windows + "msgothic.ttc", noto, "/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc"],
+            _ when Has('\uAC00', '\uD7A3') => [windows + "malgunbd.ttf", noto, "/System/Library/Fonts/AppleSDGothicNeo.ttc"],
+            _ when Has('\u3400', '\u9FFF') => [windows + "msyhbd.ttc", windows + "YuGothB.ttc", noto, "/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Medium.ttc"],
+            _ when Has('\u0E00', '\u0EFF') => [windows + "LeelaUIb.ttf", "/usr/share/fonts/truetype/noto/NotoSansThai-Bold.ttf", "/System/Library/Fonts/Supplemental/Thonburi.ttc"],
+            _ when Has('\u0900', '\u0DFF') => [windows + "NirmalaB.ttf", windows + "Nirmala.ttc", windows + "Nirmala.ttf", "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf", "/System/Library/Fonts/Kohinoor.ttc"],
+            _ => [],
+        };
     }
 
     private static int Even(double value)

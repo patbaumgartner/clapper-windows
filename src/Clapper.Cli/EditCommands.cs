@@ -68,6 +68,37 @@ public static partial class CliApp
         return 0;
     }
 
+    private static int Correct(string[] args, TextWriter stdout)
+    {
+        const string usage = "correct <projectId> --sentence 12 --text \"What was said.\" | correct <projectId> --replace scram --with Scrum";
+        var options = Options.Parse(args);
+        var store = StoreFor(options);
+        var project = RequireProject(store, options.RequirePositional(0, usage));
+        var take = ResolveTake(store, project, options.Value("take"));
+        var transcript = RequireTranscript(store, project, take);
+
+        if (options.Value("replace") is { } wrong && options.Value("with") is { } right)
+        {
+            var (corrected, count) = Corrections.Everywhere(transcript, new Misheard(wrong, right));
+            if (count > 0)
+            {
+                store.SaveTranscript(project.Id, take.Id, corrected);
+            }
+
+            stdout.WriteLine(count == 0 ? $"“{wrong}” is nowhere in this take." : $"Corrected {count} time{(count == 1 ? string.Empty : "s")}.");
+            return 0;
+        }
+
+        if (options.Value("text") is not { } text || Sentences.ParseNumbers(options.Value("sentence")) is not [var number])
+        {
+            throw new InvalidOperationException($"Usage: clapper {usage}");
+        }
+
+        store.SaveTranscript(project.Id, take.Id, Corrections.Sentence(transcript, number, text));
+        stdout.WriteLine($"Corrected sentence {number}. The captions of the next export say it this way.");
+        return 0;
+    }
+
     private static int Camera(string[] args, TextWriter stdout)
     {
         const string usage = "camera <projectId> --at 2:30 --place bottomLeft|center|full|hidden|0.3,0.6 [--size 0.4] [--to 5:00]";
@@ -97,12 +128,12 @@ public static partial class CliApp
         return 0;
     }
 
-    private static IReadOnlyList<Sentence> RequireSentences(ProjectStore store, Project project, TakeMeta take)
-    {
-        var transcript = store.LoadTranscript(project.Id, take.Id)
+    private static IReadOnlyList<Sentence> RequireSentences(ProjectStore store, Project project, TakeMeta take) =>
+        Sentences.Split(RequireTranscript(store, project, take));
+
+    private static Transcript RequireTranscript(ProjectStore store, Project project, TakeMeta take) =>
+        store.LoadTranscript(project.Id, take.Id)
             ?? throw new InvalidOperationException($"Nobody has listened to this take yet. Run: clapper transcribe {project.Id} --take {take.Id}");
-        return Sentences.Split(transcript);
-    }
 
     private static string Clock(double seconds)
     {

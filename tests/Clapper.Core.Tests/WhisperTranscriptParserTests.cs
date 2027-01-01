@@ -135,6 +135,6 @@ public class WhisperTranscriptParserTests
              "tokens":[{"text":" \uFFFD","offsets":{"from":0,"to":500}},{"text":"\uFFFD好","offsets":{"from":500,"to":1000}}]}]}
             """;
 
-        Assert.Equal("你好", Assert.Single(WhisperTranscriptParser.Parse(json).Words).Text);
+        Assert.Equal(["你", "好"], WhisperTranscriptParser.Parse(json).Words.Select(w => w.Text));
     }
 }

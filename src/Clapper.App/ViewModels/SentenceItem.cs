@@ -28,6 +28,12 @@ public sealed class SentenceItem(Sentence sentence) : ObservableObject
     /// <summary>True while the playhead is in this sentence.</summary>
     public bool IsCurrent { get => _isCurrent; set => Set(ref _isCurrent, value); }
 
+    private string? _draft;
+    /// <summary>The text while the user corrects it, or null.</summary>
+    public string? Draft { get => _draft; set => Set(ref _draft, value, [nameof(IsCorrecting)]); }
+
+    public bool IsCorrecting => Draft is not null;
+
     /// <summary>What a screen reader says for the row.</summary>
     public string Summary => $"{When}. {Sentence.Text}{(IsCut ? " Cut." : string.Empty)}";
 

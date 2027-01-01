@@ -184,18 +184,86 @@ public sealed class ReviewViewModel : ObservableObject
         if (file != _transcript)
         {
             _transcript = file;
-            SelectedSentences = [];
-            SpokenSentences.Clear();
-            foreach (var sentence in file is null ? [] : Sentences.Split(Transcript.FromJson(File.ReadAllText(transcriptPath))))
-            {
-                SpokenSentences.Add(new SentenceItem(sentence));
-            }
+            Fill(file is null ? [] : Sentences.Split(Transcript.FromJson(File.ReadAllText(transcriptPath))));
         }
 
         var cuts = edits.Where(e => e is { Kind: EditKind.Cut, Status: EditStatus.Accepted }).ToList();
         foreach (var sentence in SpokenSentences)
         {
             sentence.Update(cuts);
+        }
+    }
+
+    /// <summary>Rows that say the same stay, so a correction does not scroll a long lecture back to its start.</summary>
+    private void Fill(IReadOnlyList<Sentence> sentences)
+    {
+        for (var i = 0; i < sentences.Count; i++)
+        {
+            if (i == SpokenSentences.Count)
+            {
+                SpokenSentences.Add(new SentenceItem(sentences[i]));
+            }
+            else if (!SpokenSentences[i].Sentence.Words.Select(Spoken).SequenceEqual(sentences[i].Words.Select(Spoken)))
+            {
+                SpokenSentences[i] = new SentenceItem(sentences[i]);
+            }
+        }
+
+        while (SpokenSentences.Count > sentences.Count)
+        {
+            SpokenSentences.RemoveAt(SpokenSentences.Count - 1);
+        }
+
+        SelectedSentences = [.. SelectedSentences.Where(SpokenSentences.Contains)];
+
+        static (string, double, double) Spoken(TranscriptWord word) => (word.Text, word.Start, word.End);
+    }
+
+    /// <summary>Opens the sentence for correcting what was misheard.</summary>
+    public void StartCorrecting(SentenceItem sentence)
+    {
+        foreach (var other in SpokenSentences)
+        {
+            other.Draft = other == sentence ? sentence.Sentence.Text : null;
+        }
+    }
+
+    /// <summary>
+    /// Saves the corrected sentence. When it was one word and the same mistake is somewhere else too,
+    /// offers to put it right there as well.
+    /// </summary>
+    public void FinishCorrecting(SentenceItem sentence, bool save)
+    {
+        var (before, after) = (sentence.Sentence.Text, sentence.Draft?.Trim());
+        sentence.Draft = null;
+        if (!save || string.IsNullOrEmpty(after) || after == before)
+        {
+            return;
+        }
+
+        Correct(transcript => Corrections.Sentence(transcript, sentence.Number, after));
+        if (Corrections.Find(before, after) is { } misheard && LoadTranscript() is { } now
+            && Corrections.Everywhere(now, misheard).Count is > 0 and var more)
+        {
+            _main.Notify($"“{misheard.Wrong}” is in {more} more place{(more == 1 ? string.Empty : "s")}.", "Correct them too",
+                () => Correct(transcript => Corrections.Everywhere(transcript, misheard).Transcript));
+        }
+    }
+
+    private Transcript? LoadTranscript() =>
+        _main is { SelectedProject: { } project, SelectedTake: { } take } ? _store.LoadTranscript(project.Id, take.Id) : null;
+
+    private void Correct(Func<Transcript, Transcript> correct)
+    {
+        if (_main is { SelectedProject: { } project, SelectedTake: { } take })
+        {
+            Change([], () =>
+            {
+                if (LoadTranscript() is { } transcript)
+                {
+                    _store.SaveTranscript(project.Id, take.Id, correct(transcript));
+                }
+            }, changesText: true);
         }
     }
 
@@ -390,13 +458,15 @@ public sealed class ReviewViewModel : ObservableObject
     // ---------------------------------------------------------------- undo
 
     /// <summary>Edits the way they were before a change; null for one that did not exist.</summary>
-    private sealed record Snapshot(IReadOnlyDictionary<string, EditProposal?> Edits);
+    /// <param name="Edits">The edits the change touched.</param>
+    /// <param name="Text">What was said, when the change corrected it.</param>
+    private sealed record Snapshot(IReadOnlyDictionary<string, EditProposal?> Edits, Transcript? Text);
 
-    private Snapshot Remember(string projectId, IEnumerable<string> ids) =>
-        new(ids.ToDictionary(id => id, id => _store.LoadProposal(projectId, id)));
+    private Snapshot Remember(string projectId, IEnumerable<string> ids, bool withText) =>
+        new(ids.ToDictionary(id => id, id => _store.LoadProposal(projectId, id)), withText ? LoadTranscript() : null);
 
     /// <summary>Every change the user makes goes through here, so each one can be taken back.</summary>
-    private void Change(IReadOnlyList<string> ids, Action change)
+    private void Change(IReadOnlyList<string> ids, Action change, bool changesText = false)
     {
         if (_main.SelectedProject is not { } project)
         {
@@ -405,7 +475,7 @@ public sealed class ReviewViewModel : ObservableObject
 
         _main.Try(() =>
         {
-            var before = Remember(project.Id, ids);
+            var before = Remember(project.Id, ids, changesText);
             change();
             _undo.Push(before);
             _redo.Clear();
@@ -423,7 +493,7 @@ public sealed class ReviewViewModel : ObservableObject
         _main.Try(() =>
         {
             var target = from.Pop();
-            var now = Remember(project.Id, target.Edits.Keys);
+            var now = Remember(project.Id, target.Edits.Keys, target.Text is not null);
             foreach (var (id, edit) in target.Edits)
             {
                 if (edit is null)
@@ -434,6 +504,11 @@ public sealed class ReviewViewModel : ObservableObject
                 {
                     _store.UpdateProposal(project.Id, edit);
                 }
+            }
+
+            if (target.Text is { } text && _main.SelectedTake is { } take)
+            {
+                _store.SaveTranscript(project.Id, take.Id, text);
             }
 
             to.Push(now);
