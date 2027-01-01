@@ -34,6 +34,13 @@ public partial class MainWindow : Window, IShell, IDisposable
         _main.Recording.StateChanged += (_, _) => FollowRecording();
 
         SourceInitialized += (_, _) => ThemeManager.StyleTitleBar(this);
+        Activated += (_, _) =>
+        {
+            if (IsLoaded && _main.Setup.IsVisible && !_main.IsBusy)
+            {
+                _main.Setup.Check(); // perhaps it was installed in the meantime
+            }
+        };
         Loaded += async (_, _) =>
         {
             await _main.StartAsync();

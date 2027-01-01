@@ -156,7 +156,8 @@ public sealed class ReviewViewModel : ObservableObject
             return;
         }
 
-        var canListen = take.HasAudio && !HasTranscript && ToolLocator.Whisper is not null && HasWhisperModel();
+        _main.Setup.Check();
+        var canListen = take.HasAudio && !HasTranscript && !_main.Setup.IsSpeechMissing;
         var found = 0;
         var done = await _main.RunAsync(canListen ? "Listening to your take. This stays on your PC." : "Looking for edits…", cancellation =>
         {
@@ -174,22 +175,14 @@ public sealed class ReviewViewModel : ObservableObject
             return;
         }
 
-        var hint = HasTranscript || !take.HasAudio ? string.Empty : " Install whisper.cpp to also find filler words and pauses.";
-        _main.Notify(found == 0
-            ? $"Nothing to tidy up here.{hint}"
-            : $"{found} suggestion{(found == 1 ? string.Empty : "s")}. Nothing changes until you say yes.{hint}");
-    }
-
-    private static bool HasWhisperModel()
-    {
-        try
-        {
-            return TranscriptionService.FindModel().Length > 0;
-        }
-        catch (InvalidOperationException)
-        {
-            return false;
-        }
+        var offer = take.HasAudio && !HasTranscript && _main.Setup.IsSpeechMissing;
+        var hint = offer ? " Clapper finds more, like filler words, when it can listen." : string.Empty;
+        _main.Notify(
+            found == 0
+                ? $"Nothing to tidy up here.{hint}"
+                : $"{found} suggestion{(found == 1 ? string.Empty : "s")}. Nothing changes until you say yes.{hint}",
+            offer ? "Set it up" : null,
+            offer ? () => _ = _main.Setup.InstallSpeechAsync() : null);
     }
 
     private void Decide(object? parameter, EditStatus status)

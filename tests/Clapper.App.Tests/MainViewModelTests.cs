@@ -4,6 +4,7 @@ using Clapper.Core.Domain;
 using Clapper.Core.Export;
 using Clapper.Core.Recording;
 using Clapper.Core.Runtime;
+using Clapper.Core.Setup;
 using Clapper.Core.Storage;
 using Xunit;
 
@@ -331,6 +332,70 @@ public sealed class MainViewModelTests : IDisposable
         File.WriteAllText(path, "{ \"Display\": ");
 
         Assert.Equal(new AppSettings(), AppSettings.Load(path));
+    }
+
+    private MainViewModel WithTools(HashSet<SetupPart> installed, List<SetupPart> asked, Exception? failure = null) => new(
+        _shell, _store, Path.Combine(_root, "setup.json"), createSetup: main => new SetupViewModel(main, installed.Contains, (part, progress, _) =>
+        {
+            asked.Add(part);
+            progress.Report(new SetupProgress("tool", 0.5, 1_000_000));
+            if (failure is not null)
+            {
+                throw failure;
+            }
+
+            installed.Add(part);
+        }));
+
+    [Fact]
+    public async Task Missing_tools_are_offered_one_after_the_other_and_installed_with_a_click()
+    {
+        List<SetupPart> asked = [];
+        using var main = WithTools([], asked);
+
+        main.Setup.Check();
+        Assert.True(main.Setup.IsVisible);
+        Assert.False(main.Setup.CanWait);
+        Assert.Contains("ffmpeg", main.Setup.Title);
+
+        Assert.True(await main.Setup.InstallAsync());
+        Assert.Equal([SetupPart.Ffmpeg], asked);
+        Assert.True(main.Setup.IsVisible); // now speech to text, which can wait
+        Assert.True(main.Setup.CanWait);
+
+        Assert.True(await main.Setup.InstallAsync());
+        Assert.Equal([SetupPart.Ffmpeg, SetupPart.Whisper, SetupPart.Model], asked);
+        Assert.False(main.Setup.IsVisible);
+    }
+
+    [Fact]
+    public void Not_now_is_remembered_after_a_restart()
+    {
+        using (var main = WithTools([SetupPart.Ffmpeg], []))
+        {
+            main.Setup.Check();
+            Assert.True(main.Setup.IsVisible);
+            main.Setup.NotNowCommand.Execute(null);
+            Assert.False(main.Setup.IsVisible);
+        }
+
+        using var next = WithTools([SetupPart.Ffmpeg], []);
+        next.Setup.Check();
+        Assert.False(next.Setup.IsVisible);
+        Assert.True(next.Setup.IsSpeechMissing);
+    }
+
+    [Fact]
+    public async Task A_failed_download_is_explained_and_can_be_tried_again()
+    {
+        using var main = WithTools([SetupPart.Ffmpeg, SetupPart.Whisper], [], new InvalidOperationException("No connection."));
+        main.Setup.Check();
+
+        Assert.False(await main.Setup.InstallAsync());
+
+        Assert.Equal("No connection.", main.Notice);
+        Assert.True(main.Setup.IsVisible);
+        Assert.True(main.Setup.InstallCommand.CanExecute(null));
     }
 
     private sealed class FakeShell : IShell

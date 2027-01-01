@@ -43,16 +43,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 {
     private readonly ProjectStore _store;
     private readonly FfmpegExporter _exporter;
+    private readonly string _settingsPath;
     private CancellationTokenSource? _cancellation;
 
-    public MainViewModel(IShell shell, ProjectStore? store = null, string? settingsPath = null, Func<RecordingService>? createRecorder = null)
+    public MainViewModel(IShell shell, ProjectStore? store = null, string? settingsPath = null, Func<RecordingService>? createRecorder = null,
+        Func<MainViewModel, SetupViewModel>? createSetup = null)
     {
         Shell = shell;
         _store = store ?? new ProjectStore(ProjectStore.DefaultRoot);
         _exporter = new FfmpegExporter(new ProcessRunner());
+        _settingsPath = settingsPath ?? AppSettings.DefaultPath;
+        Settings = AppSettings.Load(_settingsPath);
+        Setup = createSetup?.Invoke(this) ?? new SetupViewModel(this);
         Review = new ReviewViewModel(this, _store);
         Export = new ExportViewModel(this, _store, new ExportService(_exporter));
-        Recording = new RecordingViewModel(this, _store, settingsPath, createRecorder);
+        Recording = new RecordingViewModel(this, _store, createRecorder);
 
         CreateProjectCommand = new RelayCommand(CreateProject, () => !string.IsNullOrWhiteSpace(NewProjectName));
         DeleteProjectCommand = new RelayCommand(DeleteProject, () => SelectedProject is not null && !IsBusy && !Recording.IsRecording);
@@ -61,12 +66,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         CancelCommand = new RelayCommand(() => _cancellation?.Cancel(), () => IsBusy);
         NoticeActionCommand = new RelayCommand(() => _noticeAction?.Invoke());
         DismissNoticeCommand = new RelayCommand(() => Notice = null);
-        CheckSetupCommand = new RelayCommand(CheckSetup);
-        CopyInstallCommand = new RelayCommand(() =>
-        {
-            Shell.CopyText(ToolLocator.FfmpegInstallCommand);
-            Notify("Copied. Paste it into a terminal, then check again.");
-        });
     }
 
     public IShell Shell { get; }
@@ -76,6 +75,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ExportViewModel Export { get; }
 
     public RecordingViewModel Recording { get; }
+
+    public SetupViewModel Setup { get; }
 
     public string StoreRoot => _store.RootDirectory;
 
@@ -135,7 +136,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>First load: projects, tools, and recordings a crash left behind.</summary>
     public async Task StartAsync()
     {
-        CheckSetup();
+        Setup.Check();
         RefreshProjects();
         SelectedProject ??= Projects.FirstOrDefault();
         await RecoverAsync();
@@ -278,25 +279,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    // ---------------------------------------------------------------- setup
+    // ---------------------------------------------------------------- settings
 
-    private bool _isFfmpegMissing;
-    public bool IsFfmpegMissing { get => _isFfmpegMissing; private set => Set(ref _isFfmpegMissing, value); }
+    public AppSettings Settings { get; private set; }
 
-    public string InstallCommand { get; } = ToolLocator.FfmpegInstallCommand;
-
-    public ICommand CheckSetupCommand { get; }
-    public ICommand CopyInstallCommand { get; }
-
-    private void CheckSetup()
+    public void SaveSettings(Func<AppSettings, AppSettings> change)
     {
-        var wasMissing = IsFfmpegMissing;
-        IsFfmpegMissing = !File.Exists(ToolLocator.Ffmpeg) || !File.Exists(ToolLocator.Ffprobe);
-        if (wasMissing && !IsFfmpegMissing)
-        {
-            Notify("ffmpeg is installed. You are ready to record.");
-            _ = Recording.LoadDevicesAsync();
-        }
+        Settings = change(Settings);
+        Settings.Save(_settingsPath);
     }
 
     // ---------------------------------------------------------------- one job at a time
