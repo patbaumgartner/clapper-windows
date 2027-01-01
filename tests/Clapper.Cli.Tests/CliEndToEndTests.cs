@@ -76,6 +76,15 @@ public class CliEndToEndTests : IDisposable
     }
 
     [Fact]
+    public void Setup_explains_itself_when_it_does_not_know_a_name()
+    {
+        var (exitCode, _, stdErr) = RunCli("setup", "photoshop");
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("clapper setup [ffmpeg] [whisper]", stdErr);
+    }
+
+    [Fact]
     public void New_then_list_then_info_tells_the_story()
     {
         var created = RunCli("new", "My First Video");

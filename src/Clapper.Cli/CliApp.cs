@@ -59,6 +59,7 @@ public static class CliApp
                 "delete" => Delete(args[1..], stdout, stderr),
                 "devices" => Devices(args[1..], stdout),
                 "doctor" => Doctor.Run(Options.Parse(args[1..]), stdout),
+                "setup" => Setup.Run(Options.Parse(args[1..]), stdout),
                 "accept" => Decide(args[1..], stdout, EditStatus.Accepted, "accept"),
                 "reject" => Decide(args[1..], stdout, EditStatus.Rejected, "reject"),
                 "undo" => Decide(args[1..], stdout, EditStatus.Proposed, "undo"),
@@ -1038,6 +1039,7 @@ public static class CliApp
 
             Start here:
               doctor                                  Check that this machine has everything Clapper needs
+              setup [ffmpeg] [whisper]                Download what is missing: ffmpeg, and speech to text
               demo                                    Build a demo project and export it (no camera needed)
 
             Projects:
@@ -1095,6 +1097,6 @@ public static class CliApp
               --root <dir>                            Project folder (default: CLAPPER_ROOT or Videos/Clapper)
               --ffmpeg <path>, --ffprobe <path>       Use this ffmpeg instead of the one on PATH
 
-            Everything stays on your machine. Nothing is uploaded, ever.
+            Everything stays on your machine. Nothing is uploaded, ever. Only setup goes online, to download.
             """);
 }
