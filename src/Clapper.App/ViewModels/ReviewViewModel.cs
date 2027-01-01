@@ -6,6 +6,7 @@ using PatBaumgartner.Clapper.Core.Domain;
 using PatBaumgartner.Clapper.Core.Editing;
 using PatBaumgartner.Clapper.Core.Export;
 using PatBaumgartner.Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Slides;
 using PatBaumgartner.Clapper.Core.Stats;
 using PatBaumgartner.Clapper.Core.Storage;
 using PatBaumgartner.Clapper.Core.Transcription;
@@ -38,6 +39,7 @@ public sealed class ReviewViewModel : ObservableObject
         StepForwardCommand = new RelayCommand(() => Step(_redo, _undo), () => _redo.Count > 0);
         AcceptAllCommand = new RelayCommand(AcceptAll, () => WaitingCount > 0);
         CopyChaptersCommand = new RelayCommand(CopyChapters);
+        FindSlidesCommand = new RelayCommand(() => _ = FindSlidesAsync(), () => _main.HasTake && !_main.IsBusy);
         ListenCommand = new RelayCommand(() => _ = ListenAsync(), () => _main.HasTake && !_main.IsBusy);
         ListenAgainCommand = new RelayCommand(ListenAgain, () => !_main.IsBusy);
         CutSentencesCommand = new RelayCommand(CutOrRestoreSentences, () => SelectedSentences.Count > 0);
@@ -78,6 +80,8 @@ public sealed class ReviewViewModel : ObservableObject
 
     public bool ShowsChapters => ShowsEdits && HasChapters;
 
+    public bool OffersSlides => ShowsEdits && !HasChapters;
+
     public bool HasTranscript { get; private set; }
 
     public double OutputDuration => Segments.Sum(s => s.OutputDuration);
@@ -113,7 +117,7 @@ public sealed class ReviewViewModel : ObservableObject
         set
         {
             _listensAgain = false;
-            Set(ref _showsText, value, [nameof(ShowsEdits), nameof(ShowsNoEdits), nameof(ShowsSentences), nameof(ShowsNoText), nameof(CanAcceptAll), nameof(ShowsChapters)]);
+            Set(ref _showsText, value, [nameof(ShowsEdits), nameof(ShowsNoEdits), nameof(ShowsSentences), nameof(ShowsNoText), nameof(CanAcceptAll), nameof(ShowsChapters), nameof(OffersSlides)]);
         }
     }
 
@@ -368,6 +372,7 @@ public sealed class ReviewViewModel : ObservableObject
     public ICommand StepForwardCommand { get; }
     public ICommand AcceptAllCommand { get; }
     public ICommand CopyChaptersCommand { get; }
+    public ICommand FindSlidesCommand { get; }
 
     /// <summary>Reads everything again from disk; an agent or the CLI may have changed it.</summary>
     public void Refresh()
@@ -404,7 +409,7 @@ public sealed class ReviewViewModel : ObservableObject
         {
             nameof(Selected), nameof(WaitingCount), nameof(HasItems), nameof(HasWaiting), nameof(HasChapters),
             nameof(HasTranscript), nameof(Summary), nameof(OutputDuration), nameof(CanShowText), nameof(ShowsText), nameof(ShowsEdits),
-            nameof(ShowsNoEdits), nameof(ShowsSentences), nameof(ShowsNoText), nameof(CanAcceptAll), nameof(ShowsChapters), nameof(SentenceAction),
+            nameof(ShowsNoEdits), nameof(ShowsSentences), nameof(ShowsNoText), nameof(CanAcceptAll), nameof(ShowsChapters), nameof(OffersSlides), nameof(SentenceAction),
         })
         {
             OnPropertyChanged(name);
@@ -451,6 +456,25 @@ public sealed class ReviewViewModel : ObservableObject
                 : $"{found} suggestion{(found == 1 ? string.Empty : "s")}. Nothing changes until you say yes.{hint}",
             offer ? "Set it up" : null,
             offer ? () => _ = _main.Setup.InstallSpeechAsync() : null);
+    }
+
+    /// <summary>Suggests a chapter for every slide.</summary>
+    public async Task FindSlidesAsync()
+    {
+        if (_main is not { SelectedProject: { } project, SelectedTake: { } take })
+        {
+            return;
+        }
+
+        var found = 0;
+        if (await _main.RunAsync("Looking for new slides…", cancellation =>
+            found = new SlideChapters(new ProcessRunner()).Suggest(_store, project.Id, _store.LoadTake(project.Id, take.Id)!, cancellation).Count))
+        {
+            _main.RefreshTakes();
+            _main.Notify(found == 0
+                ? "No new slides found in this take."
+                : $"{found} chapter{(found == 1 ? string.Empty : "s")} suggested, one for every slide. Keep those you like.");
+        }
     }
 
     private void Decide(object? parameter, EditStatus status)

@@ -268,6 +268,8 @@
                         <DockPanel Margin="0,0,0,10">
                             <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Copy chapters" Command="{Binding Review.CopyChaptersCommand}"
                                     Visibility="{Binding Review.ShowsChapters, Converter={StaticResource Show}}"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Chapters from slides" Command="{Binding Review.FindSlidesCommand}"
+                                    ToolTip="Suggests a chapter for every slide you show" Visibility="{Binding Review.OffersSlides, Converter={StaticResource Show}}"/>
                             <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="{Binding Review.HeardLanguage}" Command="{Binding Review.ListenAgainCommand}"
                                     ToolTip="Not the language you speak? Listen again in another one" Visibility="{Binding Review.ShowsSentences, Converter={StaticResource Show}}"/>
                             <TextBlock Text="{Binding Review.Summary}" Style="{StaticResource Note}" VerticalAlignment="Center"/>
