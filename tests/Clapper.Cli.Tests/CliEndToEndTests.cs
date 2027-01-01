@@ -789,4 +789,17 @@ public class CliEndToEndTests : IDisposable
         Assert.Contains("no-such-ffmpeg", result.StdErr);
         Assert.Empty(new Clapper.Core.Storage.ProjectStore(_root).ListTakes(projectId));
     }
+
+    [Fact]
+    public void System_sound_takes_no_value_and_leaves_no_take_when_it_cannot_start()
+    {
+        var projectId = ProjectIdFrom(RunCli("new", "No sound").StdOut);
+
+        var result = RunCli("record", "--system-sound", projectId, "--test-pattern", "--ffmpeg", "no-such-ffmpeg");
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("test pattern + system sound", result.StdOut);
+        Assert.Contains("error:", result.StdErr); // no ffmpeg, no playback device or not supported, depending on the machine
+        Assert.Empty(new Clapper.Core.Storage.ProjectStore(_root).ListTakes(projectId));
+    }
 }
