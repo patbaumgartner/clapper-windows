@@ -64,9 +64,10 @@ public sealed partial class TranscriptionService(IProcessRunner runner, string? 
                 {
                     if (take.DurationSeconds > 0 && HeardUntil(line) is { } heard)
                     {
-                        progress?.Report(Math.Clamp(heard / take.DurationSeconds, 0, 1));
+                        progress?.Report(Math.Clamp(heard / take.DurationSeconds, 0, 0.99));
                     }
                 });
+            progress?.Report(1);
 
             var transcript = WhisperTranscriptParser.ParseFile(workFile + ".json", language);
             transcript.Words = SpeechAligner.Align(transcript.Words, SpeechAligner.ParseSilences(extracted.StdErr));

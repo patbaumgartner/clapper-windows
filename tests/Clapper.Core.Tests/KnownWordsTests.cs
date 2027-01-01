@@ -74,7 +74,7 @@ public sealed class KnownWordsTests : IDisposable
             new TranscriptionOptions { WhisperPath = "whisper", ModelPath = "model.bin" }, progress);
 
         Assert.Equal(expected.Split('|'), whisper.Arguments.SkipWhile(a => a != "--prompt"));
-        Assert.Equal([0.25, 1], progress.Values);
+        Assert.Equal([0.25, 0.99, 1], progress.Values);
     }
 
     private sealed class Collected : IProgress<double>

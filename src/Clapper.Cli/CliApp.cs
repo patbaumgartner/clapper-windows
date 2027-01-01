@@ -825,8 +825,13 @@ public static partial class CliApp
     }
 
     /// <summary>A percentage that updates in place; nothing when the output goes to a file or a pipe.</summary>
-    private static Progress<double>? ProgressBar() =>
-        Console.IsErrorRedirected ? null : new Progress<double>(share => Console.Error.Write($"\r  {share,4:P0} "));
+    private static PercentLine? ProgressBar() => Console.IsErrorRedirected ? null : new PercentLine();
+
+    /// <summary>Writes right away. Progress&lt;T&gt; would hand several values in a row to several threads, and they arrive mixed up.</summary>
+    private sealed class PercentLine : IProgress<double>
+    {
+        public void Report(double value) => Console.Error.Write(value >= 1 ? "\r       \r" : $"\r  {value,4:P0} ");
+    }
 
     private static IReadOnlyList<ExportProfile> ResolveProfiles(Options options)
     {

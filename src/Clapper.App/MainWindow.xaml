@@ -241,7 +241,7 @@
                                   Width="200" HorizontalAlignment="Center" Margin="0,16,0,0" AutomationProperties.Name="Spoken language"/>
                         <TextBlock Style="{StaticResource Note}" Text="Names and terms, with commas" Width="200" HorizontalAlignment="Center" Margin="0,12,0,4"/>
                         <TextBox Text="{Binding Review.Words, UpdateSourceTrigger=LostFocus}" TextWrapping="Wrap" MaxHeight="90" VerticalScrollBarVisibility="Auto"
-                                 Width="200" HorizontalAlignment="Center" AutomationProperties.Name="Names and terms"
+                                 Width="204" HorizontalAlignment="Center" AutomationProperties.Name="Names and terms"
                                  ToolTip="Tell Clapper what comes up, such as Scrum or Kubernetes, and it hears it right more often. What you correct in the text is added by itself."/>
                         <Button Content="Turn speech into text" Command="{Binding Review.ListenCommand}" Style="{StaticResource Primary}"
                                 Width="200" HorizontalAlignment="Center" Margin="0,8,0,0" Padding="16,8"/>

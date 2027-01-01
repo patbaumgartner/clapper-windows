@@ -79,6 +79,7 @@ public sealed class SlideChapters(IProcessRunner runner, string? ffmpegPath = nu
             throw new InvalidOperationException($"The slides could not be looked at (exit {result.ExitCode}): {string.Join(' ', lines.TakeLast(3))}");
         }
 
+        progress?.Report(1);
         return SlideDetector.Find(ReadPictures(file), PicturesPerSecond);
     }
 
