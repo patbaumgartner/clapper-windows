@@ -72,7 +72,9 @@ public class RecordingCommandBuilderTests
         Assert.Contains("60", args); // -t 60 on both outputs
         Assert.Equal("camera.mp4", args[^1]);
 
-        // Main output maps screen video (input 0) + mic audio (input 1); camera output maps input 2.
+        // The screen is opened last, because a microphone needs up to two seconds to start.
+        Assert.True(args.ToList().IndexOf("gdigrab") > args.ToList().LastIndexOf("dshow"));
+        Assert.Equal("2:v", ArgAfter(args, "-map"));
         Assert.Contains("0:v", args);
         Assert.Contains("1:a", args);
         Assert.Contains("2:v", args);
@@ -91,6 +93,55 @@ public class RecordingCommandBuilderTests
         Assert.DoesNotContain("gdigrab", args);
         Assert.DoesNotContain("dshow", args);
     }
+
+    [Theory]
+    [InlineData(CaptureMethod.Gdi)]
+    [InlineData(CaptureMethod.Gpu)]
+    [InlineData(CaptureMethod.GpuEncoded)]
+    public void System_sound_on_Windows_only_asks_ffmpeg_when_the_picture_started(CaptureMethod method)
+    {
+        var spec = new RecordingSpec { Platform = CapturePlatform.Windows, Method = method };
+        var plain = RecordingCommandBuilder.BuildRecordArguments(spec, "chunk_%03d.mp4", null).ToList();
+        var withSound = RecordingCommandBuilder.BuildRecordArguments(spec with { RecordSystemSound = true }, "chunk_%03d.mp4", null).ToList();
+
+        var filter = plain.IndexOf("-vf") + 1;
+        Assert.Equal("select='if(lt(t,4),print(time(0)-t),1)'," + plain[filter], withSound[filter]);
+        withSound[filter] = plain[filter];
+        Assert.Equal(plain, withSound);
+    }
+
+    [Fact]
+    public void System_sound_on_Linux_is_one_more_input_mixed_with_the_microphone()
+    {
+        var spec = new RecordingSpec { Platform = CapturePlatform.LinuxX11, RecordSystemSound = true };
+        var alone = RecordingCommandBuilder.BuildRecordArguments(spec, "chunk_%03d.mp4", null);
+        Assert.Contains("@DEFAULT_MONITOR@", alone);
+        Assert.Contains("0:a", alone);
+        Assert.DoesNotContain("-filter_complex", alone);
+
+        var mixed = RecordingCommandBuilder.BuildRecordArguments(spec with { RecordMic = true, MicDevice = "default" }, "chunk_%03d.mp4", null);
+        Assert.Contains("[0:a]", ArgAfter(mixed, "-filter_complex"));
+        Assert.Contains("[1:a]", ArgAfter(mixed, "-filter_complex"));
+        Assert.Contains("normalize=0", ArgAfter(mixed, "-filter_complex"));
+        Assert.Contains("[sound]", mixed);
+        Assert.DoesNotContain("-af", mixed);
+    }
+
+    [Fact]
+    public void System_sound_elsewhere_is_a_clear_error()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => RecordingCommandBuilder.BuildRecordArguments(
+            new RecordingSpec { Platform = CapturePlatform.Unsupported, TestPattern = true, RecordSystemSound = true }, "chunk_%03d.mp4", null));
+        Assert.Contains("only be recorded on Windows and Linux", error.Message);
+    }
+
+    [Theory]
+    [InlineData("1767225600.500000", true)]
+    [InlineData("[Eval @ 0000000a225fef20] 1767225600.500000", true)]
+    [InlineData("frame=   30 fps= 30 q=-1.0 size=N/A time=00:00:01.00 bitrate=N/A speed=1x", false)]
+    [InlineData("  Duration: N/A, start: 1767225600.500000, bitrate: N/A", false)]
+    public void The_start_of_the_picture_is_read_from_ffmpeg_old_and_new(string line, bool isReport) =>
+        Assert.Equal(isReport ? DateTimeOffset.UnixEpoch.AddSeconds(1767225600.5) : null, RecordingCommandBuilder.ParsePictureStart(line));
 
     [Fact]
     public void Duration_limit_is_applied_to_every_output()

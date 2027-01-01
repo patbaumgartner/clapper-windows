@@ -1,11 +1,13 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using Clapper.Core.Runtime;
 
 namespace Clapper.Core.Recording;
 
 /// <summary>
-/// Records screen (and optionally microphone and camera) by driving ffmpeg, and finalizes the result.
+/// Records screen (and optionally microphone, system sound and camera) by driving ffmpeg, and finalizes the result.
 ///
 /// Crash safety: the recording is written as a sequence of complete MP4 chunks (ffmpeg's segment
 /// muxer, 15 minutes each by default). A crash, a battery pull or a killed process therefore only
@@ -14,7 +16,7 @@ namespace Clapper.Core.Recording;
 ///
 /// Stopping is graceful: "q" on ffmpeg's stdin makes it close the current chunk properly.
 /// </summary>
-public sealed class ScreenRecorder : IDisposable
+public sealed partial class ScreenRecorder : IDisposable
 {
     /// <summary>ffmpeg reports what went wrong last, so only the end of its output is worth keeping.</summary>
     private const int KeptErrorLines = 40;
@@ -22,12 +24,26 @@ public sealed class ScreenRecorder : IDisposable
     /// <summary>How long a bad device or window title gets to make ffmpeg give up right after the start.</summary>
     private static readonly TimeSpan StartupGrace = TimeSpan.FromSeconds(1.5);
 
+    /// <summary>ffmpeg reports the start of the picture for the first seconds; after this long it is known.</summary>
+    private static readonly TimeSpan PictureStartSettles = TimeSpan.FromSeconds(3);
+
+    /// <summary>An ffmpeg that has not reported a frame after this long never will.</summary>
+    private static readonly TimeSpan PictureStartTimeout = TimeSpan.FromSeconds(15);
+
+    private const string SystemSoundFile = "system-sound.pcm";
+
     private readonly IProcessRunner _runner;
     private readonly string _ffmpeg;
     private readonly string _ffprobe;
     private readonly Queue<string> _stderr = new();
     private Process? _process;
     private string? _segmentPattern;
+    private SystemSoundRecorder? _systemSound;
+    private DateTimeOffset _startedAt;
+    private volatile bool _isOver;
+    private string? _warning;
+    private DateTimeOffset? _firstReportAt;
+    private DateTimeOffset? _pictureStart;
 
     public ScreenRecorder(IProcessRunner? runner = null, string? ffmpegPath = null, string? ffprobePath = null)
     {
@@ -65,25 +81,99 @@ public sealed class ScreenRecorder : IDisposable
         lock (_stderr)
         {
             _stderr.Clear();
+            _firstReportAt = null;
+            _pictureStart = null;
         }
 
+        _warning = null;
         StoppedAt = null;
+        _startedAt = DateTimeOffset.UtcNow;
+        _isOver = false;
         _process?.Dispose();
         _process = new Process { StartInfo = ProcessRunner.CreateStartInfo(_ffmpeg, arguments) };
         _process.OutputDataReceived += (_, _) => { };
         _process.ErrorDataReceived += (_, e) => KeepErrorLine(e.Data);
 
-        ProcessRunner.StartOrExplain(_process);
-        _process.BeginOutputReadLine();
-        _process.BeginErrorReadLine(); // drained continuously so long recordings never block on a full pipe
-
-        if (_process.WaitForExit(StartupGrace))
+        try
         {
-            _process.WaitForExit();
-            if (_process.ExitCode != 0)
+            StartSystemSound(spec, takeDirectory); // first, so that nothing is missing once the picture starts
+            ProcessRunner.StartOrExplain(_process);
+            _process.BeginOutputReadLine();
+            _process.BeginErrorReadLine(); // drained continuously so long recordings never block on a full pipe
+
+            if (_process.WaitForExit(StartupGrace))
             {
-                throw new InvalidOperationException($"The recording could not start. ffmpeg says: {ErrorSummary()}");
+                _process.WaitForExit();
+                if (_process.ExitCode != 0)
+                {
+                    throw new InvalidOperationException($"The recording could not start. ffmpeg says: {ErrorSummary()}");
+                }
             }
+        }
+        catch
+        {
+            StopSystemSound(); // its file is in the take folder, which is about to be deleted
+            throw;
+        }
+    }
+
+    private void StartSystemSound(RecordingSpec spec, string takeDirectory)
+    {
+        if (!spec.RecordSystemSound)
+        {
+            return;
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            _systemSound = new SystemSoundRecorder(Path.Combine(takeDirectory, SystemSoundFile), FindPictureStart);
+            _systemSound.Start();
+        }
+        else
+        {
+            CheckSystemSound(); // ffmpeg records it, but would only say "Input/output error"
+        }
+    }
+
+    private void StopSystemSound()
+    {
+        if (OperatingSystem.IsWindows() && _systemSound is { } systemSound)
+        {
+            _isOver = true;
+            _warning = systemSound.Stop();
+            systemSound.Dispose();
+        }
+
+        _systemSound = null;
+    }
+
+    /// <summary>When the first frame was captured, or null while that is still being measured.</summary>
+    private DateTimeOffset? FindPictureStart()
+    {
+        lock (_stderr)
+        {
+            var now = DateTimeOffset.UtcNow;
+            return _firstReportAt is { } first
+                ? _isOver || now - first > PictureStartSettles ? _pictureStart : null
+                : _isOver || now - _startedAt > PictureStartTimeout ? _startedAt : null;
+        }
+    }
+
+    /// <summary>Throws a readable message when the sound of this computer cannot be recorded.</summary>
+    public void CheckSystemSound()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            SystemSoundRecorder.Check();
+        }
+        else if (!OperatingSystem.IsLinux())
+        {
+            throw new InvalidOperationException("The sound of this computer can only be recorded on Windows and Linux. Record without it.");
+        }
+        else if (_runner.Run(_ffmpeg, RecordingCommandBuilder.BuildSystemSoundProbeArguments(), timeout: TimeSpan.FromSeconds(10)) is { Success: false } result)
+        {
+            throw new InvalidOperationException(
+                $"The sound of this computer cannot be recorded. It needs PulseAudio or PipeWire, a playback device and an ffmpeg with PulseAudio support. ffmpeg says: {result.StdErr.Trim()}");
         }
     }
 
@@ -99,6 +189,13 @@ public sealed class ScreenRecorder : IDisposable
 
         lock (_stderr)
         {
+            if (RecordingCommandBuilder.ParsePictureStart(line) is { } start)
+            {
+                _firstReportAt ??= DateTimeOffset.UtcNow;
+                _pictureStart = _pictureStart < start ? _pictureStart : start;
+                return;
+            }
+
             _stderr.Enqueue(line.Trim());
             if (_stderr.Count > KeptErrorLines)
             {
@@ -144,12 +241,14 @@ public sealed class ScreenRecorder : IDisposable
             {
                 ProcessRunner.KillTree(_process);
                 _process.WaitForExit(); // parameterless: also flushes the async output readers
+                StopSystemSound();
                 return new ProcessResult(-1, string.Empty, "The recording did not stop in time and was killed; earlier chunks are safe.", true);
             }
         }
 
         _process.WaitForExit(); // flush the async output readers
         StoppedAt ??= _process.ExitTime;
+        StopSystemSound();
         return new ProcessResult(_process.ExitCode, string.Empty, ErrorSummary(), false);
     }
 
@@ -169,6 +268,8 @@ public sealed class ScreenRecorder : IDisposable
             ProcessRunner.KillTree(_process);
             _process.WaitForExit(5000);
         }
+
+        StopSystemSound();
     }
 
     /// <summary>All recording chunks in <paramref name="takeDirectory"/>, in order.</summary>
@@ -179,7 +280,9 @@ public sealed class ScreenRecorder : IDisposable
 
     /// <summary>
     /// Finalizes a recording: concatenates the complete chunks into <paramref name="outputPath"/>
-    /// with a stream copy, then deletes the chunks (the final MP4 replaces them).
+    /// with a stream copy, then deletes the chunks (the final MP4 replaces them). System sound that
+    /// was recorded beside them is mixed in; when that fails the take is saved without it and the
+    /// file is kept.
     ///
     /// Safe to call after a crash: the chunk being written when the process died is truncated
     /// (its MP4 header was never closed), so it is probed and skipped — every chunk before it is
@@ -194,7 +297,8 @@ public sealed class ScreenRecorder : IDisposable
         }
 
         // Keep only chunks that are complete and playable; a killed recording leaves the last one truncated.
-        var playable = chunks.Where(IsPlayableChunk).ToList();
+        var voiceChannels = 0;
+        var playable = chunks.Where(chunk => IsPlayableChunk(chunk, ref voiceChannels)).ToList();
         if (playable.Count == 0)
         {
             return new ProcessResult(1, string.Empty, "No complete recording chunks found — the recording was interrupted too early.", false);
@@ -203,13 +307,24 @@ public sealed class ScreenRecorder : IDisposable
         var listPath = Path.Combine(takeDirectory, "concat.txt");
         File.WriteAllText(listPath, RecordingCommandBuilder.BuildConcatListContent(playable), new UTF8Encoding(false));
 
-        var result = _runner.Run(_ffmpeg, RecordingCommandBuilder.BuildConcatArguments(listPath, outputPath),
-            timeout: TimeSpan.FromMinutes(30));
+        var soundPath = Path.Combine(takeDirectory, SystemSoundFile);
+        ProcessResult? mixed = prefix == "chunk" && File.Exists(soundPath) && new FileInfo(soundPath).Length > 0
+            ? _runner.Run(_ffmpeg, RecordingCommandBuilder.BuildConcatArguments(listPath, soundPath, voiceChannels, outputPath),
+                timeout: TimeSpan.FromHours(2))
+            : null;
+        if (mixed is { Success: false })
+        {
+            _warning = $"The sound of this PC could not be mixed in. It is kept in {soundPath}.";
+        }
+
+        var result = mixed is { Success: true } done
+            ? done
+            : _runner.Run(_ffmpeg, RecordingCommandBuilder.BuildConcatArguments(listPath, outputPath), timeout: TimeSpan.FromMinutes(30));
 
         if (result.Success)
         {
             File.Delete(listPath);
-            foreach (var chunk in chunks)
+            foreach (var chunk in mixed is { Success: true } ? chunks.Append(soundPath) : chunks)
             {
                 try
                 {
@@ -225,13 +340,24 @@ public sealed class ScreenRecorder : IDisposable
         return result;
     }
 
+    /// <summary>What is missing from the last take although it was saved, or null. Asking again gives null.</summary>
+    public string? TakeWarning() => Interlocked.Exchange(ref _warning, null);
+
     /// <summary>True when ffprobe can read the chunk — i.e. its MP4 header was properly closed.</summary>
-    private bool IsPlayableChunk(string chunkPath)
+    private bool IsPlayableChunk(string chunkPath, ref int voiceChannels)
     {
         var result = _runner.Run(_ffprobe, Clapper.Core.Export.FfmpegCommandBuilder.BuildProbeArguments(chunkPath),
             timeout: TimeSpan.FromSeconds(30));
+        if (result.Success && ChannelCount().Match(result.StdOut) is { Success: true } channels)
+        {
+            voiceChannels = int.Parse(channels.Groups[1].Value, CultureInfo.InvariantCulture);
+        }
+
         return result.Success;
     }
+
+    [GeneratedRegex("\"channels\": (\\d+)")]
+    private static partial Regex ChannelCount();
 
     /// <summary>Lists the machine's cameras and microphones. Empty when none exist.</summary>
     public IReadOnlyList<CaptureDevice> ListDevices()
@@ -261,6 +387,7 @@ public sealed class ScreenRecorder : IDisposable
             Stop(TimeSpan.FromSeconds(30));
         }
 
+        StopSystemSound();
         _process?.Dispose();
         GC.SuppressFinalize(this);
     }

@@ -15,6 +15,7 @@ namespace Clapper.Core.Recording;
 /// <param name="HasAudio">True when the take has an audio stream.</param>
 /// <param name="CameraPath">The camera file, when a camera was recorded.</param>
 /// <param name="Error">What went wrong, when <see cref="Success"/> is false.</param>
+/// <param name="Warning">What is missing from a take that was saved all the same.</param>
 public sealed record RecordingOutcome(
     bool Success,
     string? TakeId,
@@ -24,7 +25,8 @@ public sealed record RecordingOutcome(
     int Height,
     bool HasAudio,
     string? CameraPath,
-    string? Error)
+    string? Error,
+    string? Warning = null)
 {
     public static RecordingOutcome Fail(string? takeId, string error) =>
         new(false, takeId, null, 0, 0, 0, false, null, error);
@@ -199,7 +201,7 @@ public sealed class RecordingService : IDisposable
         }
 
         return new RecordingOutcome(true, takeId, videoPath, source.DurationSeconds ?? 0,
-            source.Width, source.Height, source.HasAudio, take.CameraFile is not null ? cameraPath : null, null);
+            source.Width, source.Height, source.HasAudio, take.CameraFile is not null ? cameraPath : null, null, _recorder.TakeWarning());
     }
 
     public void Dispose()
