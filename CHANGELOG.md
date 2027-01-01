@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+Made for lectures that are recorded instead of given live.
+
+### Added
+
+- **Move yourself around in the video.** Drag your camera anywhere in the player, make it larger or smaller, full screen or hide it. It counts from the
+  playhead on, you glide from place to place, and the export shows exactly that. Also `clapper camera`, and `propose_camera` for agents.
+- **Edit by reading.** The new **Text** view shows what you said, sentence by sentence. Cut whole sentences and bring them back; filler words that are cut are
+  struck out. Also `clapper sentences` and `clapper cut`, and `get_sentences` and `propose_sentence_cuts` for agents (27 tools).
+- More filler words, among them the German "ehm" and "hm".
+
+### Changed
+
+- The icon and the accent color are cyan now.
+- The namespaces start with `PatBaumgartner.Clapper`. Programs and commands keep their names.
+
+### Fixed
+
+- After an edit the player jumped back to the beginning and could stay black.
+
 ## [0.3.0] - 2027-01-01
 
 ### Added
@@ -92,6 +113,7 @@ All notable changes to this project are documented here. The format follows
 - The Windows desktop app (WPF capture + review UI) is in active development; see the
   [README status table](README.md#what-works-today) and [ADR-0012](docs/adr/0012-screen-capture-approach.md).
 
-[Unreleased]: https://github.com/patbaumgartner/clapper-windows/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/patbaumgartner/clapper-windows/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/patbaumgartner/clapper-windows/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/patbaumgartner/clapper-windows/compare/v0.1.0...v0.3.0
 [0.1.0]: https://github.com/patbaumgartner/clapper-windows/releases/tag/v0.1.0
