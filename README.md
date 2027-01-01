@@ -51,7 +51,7 @@ Want the newest state? The [snapshot](https://github.com/patbaumgartner/clapper-
 
 ## How it works
 
-1. **Record.** Pick a screen, microphone and camera. A small control stays on top while you work; it never shows up in the video.
+1. **Record.** Pick a screen, microphone and camera, and the sound of your PC if you need it. A small control stays on top while you work; it never shows up in the video.
 2. **Suggest edits.** Clapper finds pauses, filler words, false starts, long builds and clicks worth a zoom.
 3. **Decide.** Select a suggestion to see it in the preview. Accept it, keep things as they are, or add your own cut, zoom, title or hidden area.
 4. **Export** for YouTube, Shorts, LinkedIn, X or as a GIF, with captions, chapters and your camera in the corner.

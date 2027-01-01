@@ -12,7 +12,7 @@ What Clapper does, and which test shows it. ✅ works and is tested, 🚧 is pla
 | ✅ | Mark chapters and slips while recording | `MainViewModelTests.Marks_made_while_recording…` |
 | ✅ | A recording lands in its project even if you click elsewhere meanwhile | `MainViewModelTests.A_recording_goes_to_the_project…` |
 | ✅ | Import a video from any other recorder | `CliEndToEndTests.Add_imports_an_existing_video…` |
-| 🚧 | Record system sound without an extra device | |
+| ✅ | Record what the PC plays, without an extra device, in step with the picture | `SystemSoundTests.What_the_computer_plays…` plays a tone and finds it in the take (skipped without a playback device); `SoundTrackWriterTests` |
 
 ## Know what happened
 

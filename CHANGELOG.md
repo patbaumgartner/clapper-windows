@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows
 - **Edits you can move.** Drag the edges of an edit or the dot of a chapter, take anything back with Ctrl+Z, review with Enter and Delete.
 - **A small recording control** that stays on top and is left out of the video: chapters, slips, stop, each with a shortcut.
 - **Full frame rate on large screens.** The graphics card records and encodes; a 3840 × 2400 screen went from about 6 to 30 frames per second.
+- **The sound of your PC** in the recording, without a virtual cable: "Record the sound of this PC" or `--system-sound`. Also on Linux.
 - **Captions** as SRT or VTT, or in the picture, in step with the edits.
 - **Your camera** as a round bubble in a corner, cut together with the screen.
 - **Smooth zooms**, and suggestions for them where you click, if you switch that on.
@@ -49,6 +50,7 @@ All notable changes to this project are documented here. The format follows
 - A take was lost when you selected another project before pressing Stop. The timer in the app stood still, and takes over a minute showed the wrong length.
 - `--language` was not passed on to whisper, pauses inside a sentence were not found, and pause cuts could clip the last word.
 - Several hundred cuts exceeded the command line limit of Windows. Cutting everything exported the whole take.
+- **The voice could be up to two seconds ahead of the picture**, because the microphone started later than the screen.
 - Microphones and cameras with umlauts in their names could not be used.
 - ffmpeg could swallow requests to the MCP server. Ids from agents could point outside the project folder.
 - Every export had a chapter named "Start", even without chapters. Chapter titles with `=`, `;` or `#` were cut off.

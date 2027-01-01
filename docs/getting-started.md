@@ -86,7 +86,7 @@ each recording by themselves, and long builds are sped up instead of cut.
 ```powershell
 clapper new "Order service"
 clapper devices                                          # monitors, microphones, cameras
-clapper record <project> --mic --title "Checkout"        # Ctrl+C stops
+clapper record <project> --mic --title "Checkout"        # Ctrl+C stops; --system-sound adds what the PC plays
 clapper transcribe <project>
 clapper rough-cut <project>
 clapper proposals <project>
@@ -115,5 +115,6 @@ Already have a video from OBS or the Game Bar? `clapper add <project> --video pa
 - **Where things are:** `Videos\Clapper` (`~/Clapper` without a videos folder), as plain files. Set `CLAPPER_ROOT` to use another folder.
 - **Large screens:** Clapper records with the graphics card when it can. `clapper doctor` says so. The fallback works everywhere but drops
   frames in 4K; so does recording a single window.
-- **System sound** is not recorded. To get it, enable a "Stereo Mix" or virtual cable device and pick it as the microphone.
+- **The sound of your PC:** switch on "Record the sound of this PC", or add `--system-sound`. It is mixed with your voice into one track. Use headphones,
+  or the microphone hears the speakers too. Captions will include what others say. Saving takes about two minutes per recorded hour.
 - **Linux** records X11 sessions. Under Wayland, record with your desktop's own tool and import the file.
