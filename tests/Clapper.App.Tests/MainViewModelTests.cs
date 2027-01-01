@@ -3,6 +3,7 @@ using Clapper.App.ViewModels;
 using Clapper.Core.Domain;
 using Clapper.Core.Export;
 using Clapper.Core.Recording;
+using Clapper.Core.Runtime;
 using Clapper.Core.Storage;
 using Xunit;
 
@@ -205,6 +206,34 @@ public sealed class MainViewModelTests : IDisposable
         _main.NoticeActionCommand.Execute(null);
         Assert.True(File.Exists(_shell.Shown));
         Assert.Equal(TakeStatus.Exported, _main.SelectedTake!.Status);
+    }
+
+    [Fact]
+    public async Task Several_takes_can_be_exported_as_one_video()
+    {
+        CreateProject("Join");
+        await RecordAsync(2);
+        await _main.Recording.StopAsync();
+        Assert.False(_main.Export.HasSeveralTakes);
+        _main.Export.Video = _main.Export.VideoChoices[1];
+        Assert.False(_main.Export.JoinsTakes, "one take is nothing to join");
+        _main.Export.Video = _main.Export.VideoChoices[0];
+
+        await RecordAsync(2);
+        await _main.Recording.StopAsync();
+        Assert.True(_main.Export.HasSeveralTakes);
+        Assert.False(_main.Export.JoinsTakes, "exporting this take stays the default");
+        Assert.Equal(_main.Review.Summary, _main.Export.Summary);
+
+        _main.Export.Video = _main.Export.VideoChoices.Single(c => c.Name == "All takes, in order");
+        Assert.StartsWith("2 takes", _main.Export.Summary);
+        await _main.Export.ExportAsync();
+
+        Assert.Equal("Your video is ready.", _main.Notice);
+        Assert.All(_main.Takes, t => Assert.Equal(TakeStatus.Exported, t.Status));
+        _main.NoticeActionCommand.Execute(null);
+        var length = new FfmpegExporter(new ProcessRunner()).Probe(_shell.Shown!).DurationSeconds!.Value;
+        Assert.Equal(_main.Takes.Sum(t => t.DurationSeconds), length, 0.15);
     }
 
     [Fact]

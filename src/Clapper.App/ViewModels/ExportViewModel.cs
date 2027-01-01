@@ -46,10 +46,26 @@ public sealed class ExportViewModel : ObservableObject
         Profiles = ExportProfile.All.Select(p => new ProfileChoice(p, isSelected: p == ExportProfile.YouTube)).ToList();
         _captions = CaptionChoices[0];
         _camera = CameraChoices[0];
+        _video = VideoChoices[0];
+        main.Takes.CollectionChanged += (_, _) => OnTakesChanged();
+        main.Review.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ReviewViewModel.Summary))
+            {
+                OnPropertyChanged(nameof(Summary));
+            }
+        };
         ExportCommand = new RelayCommand(() => _ = ExportAsync(), () => _main.HasVideo && !_main.IsBusy && Profiles.Any(p => p.IsSelected));
     }
 
     public IReadOnlyList<ProfileChoice> Profiles { get; }
+
+    /// <summary>What the video is made of; true joins every take.</summary>
+    public IReadOnlyList<Choice<bool>> VideoChoices { get; } =
+    [
+        new("This take", false),
+        new("All takes, in order", true),
+    ];
 
     public IReadOnlyList<Choice<CaptionMode>> CaptionChoices { get; } =
     [
@@ -66,6 +82,25 @@ public sealed class ExportViewModel : ObservableObject
         new("Top left", CameraPosition.TopLeft),
         new("Hidden", CameraPosition.Off),
     ];
+
+    private Choice<bool> _video;
+    public Choice<bool> Video { get => _video; set => Set(ref _video, value, [nameof(JoinsTakes), nameof(Summary)]); }
+
+    public bool HasSeveralTakes => _main.Takes.Count(t => t.VideoPath is not null) > 1;
+
+    /// <summary>The choice counts only while there is something to join.</summary>
+    public bool JoinsTakes => HasSeveralTakes && Video.Value;
+
+    public string Summary => JoinsTakes
+        ? $"{_main.Takes.Count(t => t.VideoPath is not null)} takes, one after the other, each with its own edits"
+        : _main.Review.Summary;
+
+    private void OnTakesChanged()
+    {
+        OnPropertyChanged(nameof(HasSeveralTakes));
+        OnPropertyChanged(nameof(JoinsTakes));
+        OnPropertyChanged(nameof(Summary));
+    }
 
     private Choice<CaptionMode> _captions;
     public Choice<CaptionMode> Captions { get => _captions; set => Set(ref _captions, value); }
@@ -92,6 +127,7 @@ public sealed class ExportViewModel : ObservableObject
         }
 
         IsOpen = false;
+        var joinsTakes = JoinsTakes;
         var profiles = Profiles.Where(p => p.IsSelected).ToList();
         var options = new ExportOptions
         {
@@ -111,7 +147,9 @@ public sealed class ExportViewModel : ObservableObject
                 var progress = new DirectProgress(share => _main.Shell.OnUi(() =>
                     _main.ReportProgress($"Exporting for {profiles[index].Name}…", (index + share) / profiles.Count)));
 
-                last = _service.Export(_store, project.Id, take.Id, profiles[i].Profile, options: options, progress: progress, cancellationToken: cancellation);
+                last = joinsTakes
+                    ? _service.ExportJoined(_store, project.Id, takeIds: null, profiles[i].Profile, options: options, progress: progress, cancellationToken: cancellation)
+                    : _service.Export(_store, project.Id, take.Id, profiles[i].Profile, options: options, progress: progress, cancellationToken: cancellation);
                 warnings.AddRange(last.Warnings);
                 if (!last.Success)
                 {

@@ -345,7 +345,7 @@
             <Border Style="{StaticResource Sheet}">
                 <StackPanel>
                     <TextBlock Text="Export" Style="{StaticResource LargeTitle}"/>
-                    <TextBlock Text="{Binding Review.Summary}" Style="{StaticResource Note}" Margin="0,2,0,16"/>
+                    <TextBlock Text="{Binding Export.Summary}" Style="{StaticResource Note}" Margin="0,2,0,16"/>
                     <Border Style="{StaticResource Group}" Padding="6">
                         <ItemsControl x:Name="ProfileList" ItemsSource="{Binding Export.Profiles}" Focusable="False">
                             <ItemsControl.ItemTemplate>
@@ -362,17 +362,32 @@
                     </Border>
                     <Grid Margin="0,16,0,0">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-                        <TextBlock Text="Captions" VerticalAlignment="Center"/>
-                        <ComboBox Grid.Column="1" ItemsSource="{Binding Export.CaptionChoices}" SelectedItem="{Binding Export.Captions}"
-                                  IsEnabled="{Binding Review.HasTranscript}" AutomationProperties.Name="Captions"/>
-                        <TextBlock Grid.Row="1" Text="Camera" VerticalAlignment="Center" Margin="0,8,0,0"/>
-                        <ComboBox Grid.Row="1" Grid.Column="1" Margin="0,8,0,0" ItemsSource="{Binding Export.CameraChoices}" SelectedItem="{Binding Export.Camera}"
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <TextBlock Text="Video" VerticalAlignment="Center" Margin="0,0,0,8"
+                                   Visibility="{Binding Export.HasSeveralTakes, Converter={StaticResource Show}}"/>
+                        <ComboBox Grid.Column="1" Margin="0,0,0,8" ItemsSource="{Binding Export.VideoChoices}" SelectedItem="{Binding Export.Video}"
+                                  Visibility="{Binding Export.HasSeveralTakes, Converter={StaticResource Show}}" AutomationProperties.Name="Video"/>
+                        <TextBlock Grid.Row="1" Text="Captions" VerticalAlignment="Center"/>
+                        <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Export.CaptionChoices}" SelectedItem="{Binding Export.Captions}"
+                                  AutomationProperties.Name="Captions">
+                            <ComboBox.Style>
+                                <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+                                    <Setter Property="IsEnabled" Value="False"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Review.HasTranscript}" Value="True"><Setter Property="IsEnabled" Value="True"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding Export.JoinsTakes}" Value="True"><Setter Property="IsEnabled" Value="True"/></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ComboBox.Style>
+                        </ComboBox>
+                        <TextBlock Grid.Row="2" Text="Camera" VerticalAlignment="Center" Margin="0,8,0,0"/>
+                        <ComboBox Grid.Row="2" Grid.Column="1" Margin="0,8,0,0" ItemsSource="{Binding Export.CameraChoices}" SelectedItem="{Binding Export.Camera}"
                                   AutomationProperties.Name="Camera position">
                             <ComboBox.Style>
                                 <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding SelectedTake.CameraPath}" Value="{x:Null}"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding Export.JoinsTakes}" Value="True"><Setter Property="IsEnabled" Value="True"/></DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </ComboBox.Style>
