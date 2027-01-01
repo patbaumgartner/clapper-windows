@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+Speak your own language, correct what was misheard, and get a chapter for every slide.
+
 ### Added
 
 - **Correct what was misheard.** Double-click a sentence in **Text**, or press F2, and type what you really said. Every word keeps its time, so cuts stay and
@@ -133,7 +137,8 @@ Made for lectures that are recorded instead of given live.
 - The Windows desktop app (WPF capture + review UI) is in active development; see the
   [README status table](README.md#what-works-today) and [ADR-0012](docs/adr/0012-screen-capture-approach.md).
 
-[Unreleased]: https://github.com/patbaumgartner/clapper-windows/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/patbaumgartner/clapper-windows/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/patbaumgartner/clapper-windows/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/patbaumgartner/clapper-windows/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/patbaumgartner/clapper-windows/compare/v0.1.0...v0.3.0
 [0.1.0]: https://github.com/patbaumgartner/clapper-windows/releases/tag/v0.1.0
