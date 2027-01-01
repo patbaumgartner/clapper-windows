@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using PatBaumgartner.Clapper.App.ViewModels;
 using PatBaumgartner.Clapper.Core.Domain;
@@ -71,17 +72,21 @@ public sealed class MainViewModelTests : IDisposable
         CreateProject("Marks");
         await RecordAsync(1.5);
         _main.Recording.ChapterCommand.Execute(null);
+        var outer = Stopwatch.StartNew(); // a busy build server can take much longer than the delay asks for
         _main.Recording.RetakeCommand.Execute(null);
+        var inner = Stopwatch.StartNew();
         Assert.True(_main.Recording.IsRetake);
         await Task.Delay(1500);
+        inner.Stop();
         _main.Recording.RetakeCommand.Execute(null);
+        outer.Stop();
         await Task.Delay(500);
         await _main.Recording.StopAsync();
 
         await _main.Review.FindEditsAsync();
 
         var cut = Assert.Single(_main.Review.Items, i => i.Kind == EditKind.Cut);
-        Assert.Equal(1.5, cut.Proposal.End - cut.Proposal.Start, 0.4);
+        Assert.InRange(cut.Proposal.End - cut.Proposal.Start, inner.Elapsed.TotalSeconds - 0.4, outer.Elapsed.TotalSeconds + 0.4);
         Assert.Equal("Chapter 1", Assert.Single(_main.Review.Items, i => i.Kind == EditKind.Chapter).Text);
         Assert.Equal(2, _main.Review.WaitingCount);
     }
