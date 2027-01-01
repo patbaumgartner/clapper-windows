@@ -56,6 +56,7 @@ Want the newest state? The [snapshot](https://github.com/patbaumgartner/clapper-
    Or switch to **Text**, read what you said and cut whole sentences.
 4. **Place yourself.** Drag your camera anywhere in the video, make it larger, full screen or hide it. From one moment to the next you glide to the new place.
 5. **Export** for YouTube, Shorts, LinkedIn, X or as a GIF, with captions, chapters and your camera where you put it.
+   For a lecture, add a handout: one page with every slide and what you said to it.
 
 ## Bring your own AI agent
 

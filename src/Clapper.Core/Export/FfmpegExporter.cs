@@ -269,6 +269,15 @@ public sealed class FfmpegExporter
         return _runner.Run(_ffmpeg, BuildFrameArguments(videoPath, time, outputPath), timeout: timeout ?? TimeSpan.FromMinutes(2));
     }
 
+    /// <summary>Takes one JPEG of the video, with these areas hidden the way an export hides them.</summary>
+    internal ProcessResult ExtractPicture(
+        string videoPath, double time, string outputPath, int width, IReadOnlyList<EditRegion> hidden, int sourceWidth, int sourceHeight, CancellationToken cancellationToken) =>
+        _runner.Run(_ffmpeg,
+            ["-y", "-v", "error", "-ss", time.ToString("0.###", CultureInfo.InvariantCulture), "-i", videoPath,
+                "-filter_complex", FfmpegCommandBuilder.PictureFilter(width, hidden, sourceWidth, sourceHeight), "-map", "[out]",
+                "-frames:v", "1", "-update", "1", "-q:v", "3", outputPath],
+            timeout: TimeSpan.FromMinutes(2), cancellationToken: cancellationToken);
+
     private static void EnsureOutputDirectory(string outputPath)
     {
         var directory = Path.GetDirectoryName(Path.GetFullPath(outputPath));

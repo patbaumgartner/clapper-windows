@@ -48,6 +48,7 @@ The preview and the export start from the same `RenderSegment` list and the same
 | `Editing/RoughCutEngine` | Transcript and events in, suggestions out. A pure function |
 | `Editing/TimelineCompiler` | Accepted edits in, segments out. A pure function |
 | `Export/FfmpegCommandBuilder`, `CaptionBuilder` | Segments in, ffmpeg arguments and captions out. Pure functions |
+| `Export/Handout`, `HandoutService` | Sentences sorted to their slides, and the page with the pictures |
 | `Export/FfmpegExporter`, `ExportService` | Run it, report progress, clean up |
 | `Logging/SecretMasker` | The only place that masks. The shell hooks mirror its rules |
 | `Runtime/*` | Finds tools and runs processes |

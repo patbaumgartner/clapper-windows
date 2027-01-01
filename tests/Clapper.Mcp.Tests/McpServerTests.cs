@@ -614,7 +614,8 @@ public class McpServerTests : IDisposable
         Assert.Contains("propose_chapter", names);
         Assert.Contains("log_event", names);
         Assert.Contains("flag_retake", names);
-        Assert.Equal(29, names.Count); // docs/mcp-tools.md lists every one of them
+        Assert.Contains("write_handout", names);
+        Assert.Equal(30, names.Count); // docs/mcp-tools.md lists every one of them
     }
 
     private JsonNode CallTool(string name, JsonObject arguments) =>
@@ -636,6 +637,13 @@ public class McpServerTests : IDisposable
         var image = frame["content"]![1]!;
         Assert.Equal("image/png", image["mimeType"]!.GetValue<string>());
         Assert.Equal([0x89, (byte)'P', (byte)'N', (byte)'G'], Convert.FromBase64String(image["data"]!.GetValue<string>())[..4]);
+
+        var noText = CallTool("write_handout", new JsonObject { ["projectId"] = project.Id });
+        Assert.True(noText["isError"]!.GetValue<bool>());
+        _store.SaveTranscript(project.Id, _store.ListTakes(project.Id)[0].Id, new Transcript { Words = [new() { Start = 0, End = 1, Text = "Hello." }] });
+        var handout = CallTool("write_handout", new JsonObject { ["projectId"] = project.Id })["content"]![0]!["text"]!.GetValue<string>();
+        Assert.StartsWith("Handout with 1 picture(s): ", handout);
+        Assert.Contains("<p>Hello.</p>", File.ReadAllText(handout[(handout.IndexOf(": ", StringComparison.Ordinal) + 2)..]));
 
         var tooLate = CallTool("get_frame", new JsonObject { ["projectId"] = project.Id, ["time"] = 99 });
         Assert.True(tooLate["isError"]!.GetValue<bool>());

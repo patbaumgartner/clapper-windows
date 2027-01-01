@@ -232,9 +232,12 @@ public static class FfmpegCommandBuilder
     /// Hides a region by shrinking it to a handful of pixels and stretching it back. Unlike a blur
     /// radius this works at any region size, and the detail is gone rather than smeared.
     /// </summary>
-    private static string AddBlur(List<string> filters, EditRegion region, RenderRequest request, string video)
+    private static string AddBlur(List<string> filters, EditRegion region, RenderRequest request, string video) =>
+        AddBlur(filters, region, request.SourceWidth, request.SourceHeight, video);
+
+    private static string AddBlur(List<string> filters, EditRegion region, int sourceWidth, int sourceHeight, string video)
     {
-        var (x, y, width, height) = PixelRegion(region, request.SourceWidth, request.SourceHeight);
+        var (x, y, width, height) = PixelRegion(region, sourceWidth, sourceHeight);
         var id = Int(filters.Count);
         var smallWidth = Int(Math.Max(2, width / 24));
         var smallHeight = Int(Math.Max(1, height / 24));
@@ -244,6 +247,15 @@ public static class FfmpegCommandBuilder
             + $"scale={smallWidth}:{smallHeight}:flags=area,scale={Int(width)}:{Int(height)}:flags=bilinear[hidden{id}]");
         filters.Add($"[keep{id}][hidden{id}]overlay={Int(x)}:{Int(y)}[blur{id}]");
         return $"[blur{id}]";
+    }
+
+    /// <summary>One picture for a page: hidden areas are gone, and it is no wider than asked for.</summary>
+    internal static string PictureFilter(int width, IReadOnlyList<EditRegion> hidden, int sourceWidth, int sourceHeight)
+    {
+        var filters = new List<string>();
+        var video = hidden.Aggregate("[0:v]", (current, region) => AddBlur(filters, region, sourceWidth, sourceHeight, current));
+        filters.Add($"{video}scale='min({Int(width)},iw)':-2:flags=lanczos[out]");
+        return string.Join(';', filters);
     }
 
     /// <summary>

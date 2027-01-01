@@ -1,6 +1,7 @@
 using System.Globalization;
 using PatBaumgartner.Clapper.Core.Domain;
 using PatBaumgartner.Clapper.Core.Editing;
+using PatBaumgartner.Clapper.Core.Export;
 using PatBaumgartner.Clapper.Core.Runtime;
 using PatBaumgartner.Clapper.Core.Slides;
 using PatBaumgartner.Clapper.Core.Storage;
@@ -140,6 +141,31 @@ public static partial class CliApp
         stdout.WriteLine(chapters.Count == 0
             ? "No new slides found."
             : $"{chapters.Count} chapters suggested. Take them with: clapper accept {project.Id} {chapters[0].Id} …  or --all");
+        return 0;
+    }
+
+    private static int WriteHandout(string[] args, TextWriter stdout)
+    {
+        var options = Options.Parse(args);
+        var store = StoreFor(options);
+        var project = RequireProject(store, options.RequirePositional(0, "handout <projectId> [--take <id> | --all-takes | --takes <id>,<id>] [--out <file>.html]"));
+        if (!JoinsTakes(store, project, options, out var takeIds))
+        {
+            takeIds = [ResolveTake(store, project, options.Value("take")).Id];
+        }
+
+        var result = new HandoutService(ExporterFor(options)).Write(store, project.Id, takeIds, options.Value("out"), ProgressBar());
+        foreach (var warning in result.Warnings)
+        {
+            stdout.WriteLine($"  warning: {warning}");
+        }
+
+        stdout.WriteLine($"Handout with {result.SectionCount} picture(s): {result.OutputPath}");
+        if (result.SectionCount == 1)
+        {
+            stdout.WriteLine($"Chapters divide it. With slides, each can be one: clapper slides {project.Id}");
+        }
+
         return 0;
     }
 

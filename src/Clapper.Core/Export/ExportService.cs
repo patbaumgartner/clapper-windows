@@ -68,7 +68,7 @@ public sealed class ExportService
         }
 
         var chapters = TimelineCompiler.MapChaptersToOutput(source.Segments, source.Chapters);
-        outputPath = ResolveOutputPath(store, projectId, outputPath, profile.Id, profile);
+        outputPath = ResolveOutputPath(store, projectId, outputPath, profile.Id, profile.Format);
 
         var warnings = new List<string>();
         var brandKit = UsableBrandKit(store, project, warnings);
@@ -115,7 +115,7 @@ public sealed class ExportService
         var warnings = new List<string>();
         var sources = OpenAll(store, project, takeIds, warnings);
 
-        outputPath = ResolveOutputPath(store, projectId, outputPath, $"joined-{profile.Id}", profile);
+        outputPath = ResolveOutputPath(store, projectId, outputPath, $"joined-{profile.Id}", profile.Format);
         var brandKit = UsableBrandKit(store, project, warnings);
         var segmentCount = sources.Sum(s => s.Segments.Count);
 
@@ -223,7 +223,7 @@ public sealed class ExportService
     }
 
     /// <summary>Finds takes by id and keeps the given order; null means all, as they were recorded.</summary>
-    private static IReadOnlyList<TakeMeta> SelectTakes(ProjectStore store, string projectId, IReadOnlyList<string>? takeIds)
+    internal static IReadOnlyList<TakeMeta> SelectTakes(ProjectStore store, string projectId, IReadOnlyList<string>? takeIds)
     {
         if (takeIds is null)
         {
@@ -298,20 +298,20 @@ public sealed class ExportService
     }
 
     /// <summary>The path asked for, or a new, timestamped one in the project's exports folder.</summary>
-    private static string ResolveOutputPath(ProjectStore store, string projectId, string? outputPath, string name, ExportProfile profile)
+    internal static string ResolveOutputPath(ProjectStore store, string projectId, string? outputPath, string name, string extension)
     {
         if (outputPath is null)
         {
             var stem = Path.Combine(store.ExportsDirectory(projectId), $"{DateTimeOffset.Now:yyyyMMdd-HHmmss}-{name}");
-            outputPath = $"{stem}.{profile.Format}";
+            outputPath = $"{stem}.{extension}";
             for (var i = 2; File.Exists(outputPath); i++)
             {
-                outputPath = $"{stem}-{i}.{profile.Format}";
+                outputPath = $"{stem}-{i}.{extension}";
             }
         }
 
         outputPath = Path.GetFullPath(outputPath);
-        RequireExtension(outputPath, profile.Format);
+        RequireExtension(outputPath, extension);
 
         var takes = Path.GetFullPath(store.TakesDirectory(projectId)) + Path.DirectorySeparatorChar;
         return outputPath.StartsWith(takes, StringComparison.OrdinalIgnoreCase)
@@ -504,7 +504,7 @@ public sealed class ExportService
     }
 
     /// <summary>ffmpeg explains itself at the end of its output, after pages of stream information.</summary>
-    private static string LastLines(string text)
+    internal static string LastLines(string text)
     {
         var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return string.Join(' ', lines.TakeLast(4));

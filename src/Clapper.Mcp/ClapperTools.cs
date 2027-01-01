@@ -222,6 +222,12 @@ public static class ClapperTools
                     ("projectId", ToolArgs.StringProperty("Project id."), true),
                     ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false)),
                 ctx.GetCaptions),
+            new Tool("write_handout", "Writes the handout of a lecture: one web page with a picture of every chapter or slide and what was said to it, without what was cut. Needs a transcript; accepted chapters divide it, so find_slides first. Goes into the project's exports folder.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false),
+                    ("takeIds", ToolArgs.StringListProperty("One handout for these takes, in this order. Use instead of takeId."), false)),
+                ctx.WriteHandout),
             new Tool("transcribe", "Transcribes a take on this machine with whisper.cpp, so transcript, captions and filler-word cuts become available. Can take minutes; needs whisper-cli and a model.",
                 ToolArgs.ObjectSchema(
                     ("projectId", ToolArgs.StringProperty("Project id."), true),
@@ -823,6 +829,15 @@ public static class ClapperTools
             return cues.Count == 0
                 ? ToolOutcome.Fail($"Take '{take.Id}' has no transcript yet. Run transcribe first.")
                 : ToolOutcome.Ok(CaptionBuilder.ToSrt(cues));
+        }
+
+        public ToolOutcome WriteHandout(JsonNode? args)
+        {
+            var takeIds = ToolArgs.GetStringListOrNull(args, "takeIds");
+            var (project, take) = takeIds is null ? ResolveTake(args) : (ResolveTakes(args, takeIds), null);
+            var result = Explain(() => new HandoutService(Exporter).Write(Store, project.Id, take is null ? takeIds : [take.Id]));
+            return ToolOutcome.Ok(string.Join('\n',
+                result.Warnings.Select(w => $"warning: {w}").Append($"Handout with {result.SectionCount} picture(s): {result.OutputPath}")));
         }
 
         public ToolOutcome Transcribe(JsonNode? args)

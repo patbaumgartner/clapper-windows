@@ -91,7 +91,8 @@ clapper record <project> --mic --window "My Marp deck"     # part of the browser
    next one, and you glide from place to place. To correct a place, select it in **Edits** and drag again.
 5. **Chapters from slides** suggests a chapter for every slide, with its title. Keep those you like and change a name right in the list. Slides you
    showed for less than ten seconds are left out.
-6. **Export**, with captions if you like. Everything you see in the player is in the file.
+6. **Export**, with captions if you like. Everything you see in the player is in the file. **Handout to read** adds a page for your students: every slide
+   with what you said to it.
 
 On the command line:
 
@@ -106,6 +107,7 @@ clapper camera <project> --place full                    # from the beginning
 clapper camera <project> --at 0:20 --place bottomRight
 clapper camera <project> --at 12:30 --place 0.8,0.5 --size 0.6
 clapper camera <project> --at 14:00 --place hidden
+clapper handout <project>                                # every slide with what you said, as one page
 ```
 
 ## 3. Let Clapper know more

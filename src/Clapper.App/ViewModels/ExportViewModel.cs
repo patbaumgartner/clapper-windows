@@ -54,8 +54,12 @@ public sealed class ExportViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(Summary));
             }
+            else if (e.PropertyName == nameof(ReviewViewModel.HasTranscript))
+            {
+                OnPropertyChanged(nameof(CanWriteHandout));
+            }
         };
-        ExportCommand = new RelayCommand(() => _ = ExportAsync(), () => _main.HasVideo && !_main.IsBusy && Profiles.Any(p => p.IsSelected));
+        ExportCommand = new RelayCommand(() => _ = ExportAsync(), () => _main.HasVideo && !_main.IsBusy && (WritesHandout || Profiles.Any(p => p.IsSelected)));
     }
 
     public IReadOnlyList<ProfileChoice> Profiles { get; }
@@ -84,7 +88,7 @@ public sealed class ExportViewModel : ObservableObject
     ];
 
     private Choice<bool> _video;
-    public Choice<bool> Video { get => _video; set => Set(ref _video, value, [nameof(JoinsTakes), nameof(Summary)]); }
+    public Choice<bool> Video { get => _video; set => Set(ref _video, value, [nameof(JoinsTakes), nameof(Summary), nameof(CanWriteHandout)]); }
 
     public bool HasSeveralTakes => _main.Takes.Count(t => t.VideoPath is not null) > 1;
 
@@ -100,6 +104,7 @@ public sealed class ExportViewModel : ObservableObject
         OnPropertyChanged(nameof(HasSeveralTakes));
         OnPropertyChanged(nameof(JoinsTakes));
         OnPropertyChanged(nameof(Summary));
+        OnPropertyChanged(nameof(CanWriteHandout));
     }
 
     private Choice<CaptionMode> _captions;
@@ -113,6 +118,16 @@ public sealed class ExportViewModel : ObservableObject
 
     private bool _cleanVoice;
     public bool CleanVoice { get => _cleanVoice; set => Set(ref _cleanVoice, value); }
+
+    private bool _handout;
+
+    /// <summary>A page to read, next to the videos or without any.</summary>
+    public bool Handout { get => _handout; set => Set(ref _handout, value); }
+
+    /// <summary>It is made of what was said, so there has to be a text.</summary>
+    public bool CanWriteHandout => JoinsTakes || _main.Review.HasTranscript;
+
+    private bool WritesHandout => Handout && CanWriteHandout;
 
     private bool _isOpen;
     public bool IsOpen { get => _isOpen; set => Set(ref _isOpen, value); }
@@ -128,6 +143,7 @@ public sealed class ExportViewModel : ObservableObject
 
         IsOpen = false;
         var joinsTakes = JoinsTakes;
+        var writesHandout = WritesHandout;
         var profiles = Profiles.Where(p => p.IsSelected).ToList();
         var options = new ExportOptions
         {
@@ -137,7 +153,7 @@ public sealed class ExportViewModel : ObservableObject
             CleanVoice = CleanVoice,
         };
 
-        ExportResult? last = null;
+        string? path = null;
         var warnings = new List<string>();
         var done = await _main.RunAsync("Exporting…", cancellation =>
         {
@@ -147,7 +163,7 @@ public sealed class ExportViewModel : ObservableObject
                 var overall = _main.ProgressOf($"Exporting for {profiles[index].Name}…");
                 var progress = new Share(overall, index, profiles.Count);
 
-                last = joinsTakes
+                var last = joinsTakes
                     ? _service.ExportJoined(_store, project.Id, takeIds: null, profiles[i].Profile, options: options, progress: progress, cancellationToken: cancellation)
                     : _service.Export(_store, project.Id, take.Id, profiles[i].Profile, options: options, progress: progress, cancellationToken: cancellation);
                 warnings.AddRange(last.Warnings);
@@ -155,13 +171,30 @@ public sealed class ExportViewModel : ObservableObject
                 {
                     throw new InvalidOperationException(last.Error);
                 }
+
+                path = last.OutputPath;
+            }
+
+            if (writesHandout)
+            {
+                var handout = new HandoutService(_service.Exporter).Write(
+                    _store, project.Id, joinsTakes ? null : [take.Id], progress: _main.ProgressOf("Writing the handout…"), cancellationToken: cancellation);
+                warnings.AddRange(handout.Warnings);
+                path ??= handout.OutputPath;
             }
         });
 
         _main.RefreshTakes();
-        if (done && last?.OutputPath is { } path)
+        if (done && path is not null)
         {
-            var message = profiles.Count == 1 ? "Your video is ready." : $"{profiles.Count} videos are ready.";
+            var message = (profiles.Count, writesHandout) switch
+            {
+                (0, _) => "Your handout is ready.",
+                (1, true) => "Your video and the handout are ready.",
+                (1, false) => "Your video is ready.",
+                (_, true) => $"{profiles.Count} videos and the handout are ready.",
+                _ => $"{profiles.Count} videos are ready.",
+            };
             _main.Notify(string.Join(' ', warnings.Prepend(message)), "Show in folder", () => _main.Shell.ShowInFolder(path));
         }
     }

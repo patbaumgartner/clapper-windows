@@ -215,6 +215,30 @@ public sealed class MainViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_handout_needs_the_text_and_no_video()
+    {
+        CreateProject("Handout");
+        await RecordAsync(2);
+        await _main.Recording.StopAsync();
+        var export = _main.Export;
+        export.Handout = true;
+        export.Profiles.ToList().ForEach(p => p.IsSelected = false);
+        Assert.False(export.CanWriteHandout);
+        Assert.False(export.ExportCommand.CanExecute(null));
+
+        _store.SaveTranscript(_main.SelectedProject!.Id, _main.SelectedTake!.Id, new Transcript { Words = [new() { Start = 0, End = 1, Text = "Ports." }] });
+        _main.RefreshFromDisk();
+        Assert.True(export.CanWriteHandout);
+        Assert.True(export.ExportCommand.CanExecute(null));
+        await export.ExportAsync();
+
+        Assert.Equal("Your handout is ready.", _main.Notice);
+        _main.NoticeActionCommand.Execute(null);
+        Assert.Contains("<p>Ports.</p>", File.ReadAllText(_shell.Shown!));
+        Assert.NotEqual(TakeStatus.Exported, _main.SelectedTake!.Status);
+    }
+
+    [Fact]
     public async Task Several_takes_can_be_exported_as_one_video()
     {
         CreateProject("Join");

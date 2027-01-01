@@ -1,6 +1,6 @@
 # MCP tools
 
-`clapper mcp` serves these 29 tools over standard input and output. They work on the same files as the app and the command line.
+`clapper mcp` serves these 30 tools over standard input and output. They work on the same files as the app and the command line.
 
 - **Times** are seconds from the start of the take. Numbers may be sent as numbers or as text.
 - **Regions** (`x`, `y`, `width`, `height`) are fractions of the frame from 0 to 1. A region that sticks out of the frame is refused.
@@ -18,6 +18,7 @@
 | `get_event_log` | `projectId`, `takeId?`, `kind?`, `since?`, `until?` | What happened, one line per event, secrets masked |
 | `get_frame` | `projectId`, `takeId?`, `time`, `outputPath?` | One frame as an image, also saved as PNG |
 | `get_captions` | `projectId`, `takeId?` | Captions (SubRip) in the time of the finished video |
+| `write_handout` | `projectId`, `takeId?`, `takeIds?` | A web page with every slide and what was said to it. Chapters divide it, so `find_slides` first |
 | `list_proposals` | `projectId`, `status?` | Suggested edits: `proposed`, `accepted` or `rejected` |
 | `get_stats` | `projectId` | Recorded time, number of suggestions, time saved |
 | `list_export_profiles` | | `youtube`, `shorts`, `linkedin`, `x`, `gif` with their sizes |
