@@ -33,6 +33,7 @@ What Clapper does, and which test shows it. ✅ works and is tested, 🚧 is pla
 | ✅ | Bring those events into the right take, once | `EventIngestTests` |
 | ✅ | Never write a secret to disk | `SecretMaskerTests`, the hook tests, `CliEndToEndTests.Log_masks_secrets…` |
 | ✅ | Transcribe on your machine, with word times that match the sound | `WhisperTranscriptParserTests`, `SpeechAlignerTests` |
+| ✅ | Speak German, French, Japanese or any other language whisper knows | `LanguageTests`; real speech in nine languages, by hand |
 
 ## Edit
 
@@ -54,13 +55,13 @@ For teachers who record instead of speaking live.
 
 | | Use case | Shown by |
 |---|---|---|
-| ✅ | Cut filler words and pauses, in English and German | `RoughCutEngineTests` |
+| ✅ | Cut filler words and pauses, in the language you speak | `RoughCutEngineTests`, `LanguageTests.Only_what_is_no_word…` |
 | ✅ | Read what was said and cut whole sentences, or bring them back | `SentencesTests`, `MainViewModelTests.Sentences_are_cut…`, `CliEndToEndTests.Whole_sentences…` |
 | ✅ | Place yourself anywhere in the video, in any size | `CameraViewTests`, `ExportRenderTests.The_camera_moves…` measures the rendered picture |
 | ✅ | Move during the video: another place, full screen, hidden | `CameraTrackTests`, `ExportRenderTests.The_camera_takes_the_whole_frame…`, `MainViewModelTests.Moving_the_camera_later…` |
 | ✅ | The same placement in an upright video and in several joined takes | `ExportRenderTests.A_camera_in_an_upright_video…`, `JoinedExportTests.Each_take_keeps_its_own_camera` |
 | ✅ | A hundred moves and cuts in one video | `ExportRenderTests.A_long_lecture…` |
-| 🚧 | Correct a word that was misheard, for the captions | |
+| ✅ | Correct a word that was misheard, once or everywhere; captions follow, cuts stay | `CorrectionsTests`, `MainViewModelTests.A_misheard_word…`, `CliEndToEndTests.Misheard…` |
 | 🚧 | A chapter for every slide by itself | |
 
 ## Export

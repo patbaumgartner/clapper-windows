@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Correct what was misheard.** Double-click a sentence in **Text**, or press F2, and type what you really said. Every word keeps its time, so cuts stay and
+  captions stay in step. When the same word is wrong elsewhere, Clapper offers to correct it everywhere. Also `clapper correct`, and `correct_transcript`
+  for agents (28 tools).
+- **Choose the language you speak.** It is still detected; when that goes wrong, pick it above **Turn speech into text**, or click the language under the text
+  to listen again. `--language` also takes `de-CH` or `German`.
+
+### Fixed
+
+- **Languages other than English.** German lost the word "um" ("um zehn Uhr") and Portuguese "um" and "em", because they are filler sounds in English. Each
+  language now has its own list. Words that are doubled on purpose ("die, die die Prüfung schreiben", "nous nous") stay.
+- Chinese, Japanese and Thai, which have no spaces between words, came out as one word per sentence. Words, sentences, cuts and captions now work there too.
+- Sentences also end at 。！？ ؟ and ।, and "3." does not end one in any language that writes ordinals like this.
+- Titles in Chinese, Japanese, Korean, Thai and Hindi get a font that has the letters.
+- A speech model that only knows English is no longer used for another language.
+
 ## [0.4.0] - 2027-01-01
 
 Made for lectures that are recorded instead of given live.

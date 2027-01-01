@@ -85,6 +85,7 @@ clapper record <project> --mic --window "My Marp deck"     # part of the browser
 2. **Suggest edits** finds filler words ("um", "ähm", "ehm"), long pauses and sentences you started over. **Accept all**, or go through them.
 3. **Text** shows what you said, sentence by sentence, with everything that is cut struck out. Click a sentence to go there. Select one or more
    (Shift and Ctrl work) and press **Delete** to cut them, and again to bring them back.
+   Double-click a sentence (or press **F2**) to correct a name that was misheard; the captions then have it right.
 4. **Place yourself.** Go to a moment and drag your camera where you want to be; the dot on its edge makes it larger or smaller. **Camera** below the video
    has the corners, **Full screen** for the welcome or a question, and **Hidden** when the slide needs the room. Each counts from the playhead on, until the
    next one, and you glide from place to place. To correct a place, select it in **Edits** and drag again.
@@ -96,6 +97,8 @@ On the command line:
 clapper transcribe <project>
 clapper sentences <project>                              # numbered; x is cut
 clapper cut <project> --sentences 6-7                    # --restore brings them back
+clapper correct <project> --sentence 12 --text "Scrum has three roles."
+clapper correct <project> --replace scram --with Scrum   # everywhere
 clapper camera <project> --place full                    # from the beginning
 clapper camera <project> --at 0:20 --place bottomRight
 clapper camera <project> --at 12:30 --place 0.8,0.5 --size 0.6
@@ -113,7 +116,11 @@ each recording by themselves, and long builds are sped up instead of cut.
 
 **What you said.** Filler words, pauses, false starts and captions need a transcript. Clapper makes it on your machine with
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp). The installer fetches it; otherwise press **Install** in the app or run `clapper setup whisper` (200 MB).
-**Suggest edits** then listens to the take first. The language is detected.
+**Suggest edits** then listens to the take first. A lecture of 45 minutes takes about a quarter of an hour on a laptop.
+
+**Speak your language.** German, French, Italian, Spanish, Japanese and about 90 more work out of the box, with the filler words and the punctuation of the
+language for the larger ones. The language is detected from the first half minute. If that goes wrong, click the language under the text and choose it, or run `clapper transcribe <project> --language de`.
+Dialects, Swiss German among them, are written down in the standard language, with more mistakes.
 
 For more accuracy, put a larger model such as [ggml-medium.bin](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.bin) (1.5 GB)
 into `.clapper/models` in your home folder. The largest one is used.
