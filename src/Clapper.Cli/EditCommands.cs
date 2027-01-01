@@ -73,7 +73,7 @@ public static partial class CliApp
 
     private static int Correct(string[] args, TextWriter stdout)
     {
-        const string usage = "correct <projectId> --sentence 12 --text \"What was said.\" | correct <projectId> --replace scram --with Scrum";
+        const string usage = "correct <projectId> --sentence 12 --text \"What was said.\" | correct <projectId> --replace cubernetes --with Kubernetes";
         var options = Options.Parse(args);
         var store = StoreFor(options);
         var project = RequireProject(store, options.RequirePositional(0, usage));
@@ -109,7 +109,7 @@ public static partial class CliApp
     {
         var options = Options.Parse(args);
         var store = StoreFor(options);
-        var project = RequireProject(store, options.RequirePositional(0, "words <projectId> [--add \"Scrum, Kubernetes\"] [--remove Scrum]"));
+        var project = RequireProject(store, options.RequirePositional(0, "words <projectId> [--add \"Kubernetes, ArchUnit\"] [--remove ArchUnit]"));
         KnownWords.Add(store, project.Id, KnownWords.Parse(options.Value("add")));
         project = RequireProject(store, project.Id);
         if (KnownWords.Parse(options.Value("remove")) is { Count: > 0 } removed)
@@ -119,7 +119,7 @@ public static partial class CliApp
 
         stdout.WriteLine(project.Words is { Count: > 0 } words
             ? string.Join(", ", words)
-            : $"No names or terms yet. Add some before you transcribe: clapper words {project.Id} --add \"Scrum, Kubernetes\"");
+            : $"No names or terms yet. Add some before you transcribe: clapper words {project.Id} --add \"Kubernetes, ArchUnit\"");
         return 0;
     }
 

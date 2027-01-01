@@ -227,7 +227,7 @@ public static class ClapperTools
                     ("projectId", ToolArgs.StringProperty("Project id."), true),
                     ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false),
                     ("language", ToolArgs.StringProperty("Spoken language such as en or de. Detected when omitted."), false),
-                    ("words", ToolArgs.StringProperty("Names and terms that come up, with commas, e.g. from the slides: \"Scrum, Kubernetes\". They are heard right more often, and are remembered for the project."), false)),
+                    ("words", ToolArgs.StringProperty("Names and terms that come up, with commas, e.g. from the slides: \"Kubernetes, ArchUnit\". They are heard right more often, and are remembered for the project."), false)),
                 ctx.Transcribe),
             new Tool("create_project", "Creates an empty project.",
                 ToolArgs.ObjectSchema(("name", ToolArgs.StringProperty("Project name."), true)),

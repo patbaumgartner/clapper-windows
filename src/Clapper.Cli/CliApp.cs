@@ -1076,7 +1076,7 @@ public static partial class CliApp
             What happened:
               ingest <projectId> [--take <id>]        Bring in events from the shell hook and VS Code
               log <projectId> [--take <id>]           Add one event [--kind command] [--command "…"] [--time 12]
-              words <projectId> [--add "Scrum, XP"]   Names and terms to listen for [--remove Scrum]
+              words <projectId> [--add "DDD, CQRS"]   Names and terms to listen for [--remove DDD]
               events <projectId> [--take <id>]        Show the event log [--kind command] [--since 10] [--until 30]
               transcribe <projectId> [--take <id>]    Speech to text with whisper.cpp [--language de] [--model ggml-small]
 
@@ -1091,8 +1091,8 @@ public static partial class CliApp
               cut <projectId> --from 1:10 --to 1:25   Cut a time range
               correct <projectId> --sentence 12       Put right what was misheard, for text and captions
                   --text "What was said."             The whole sentence the way it should read
-              correct <projectId> --replace scram     The same word wherever it was said [--take <id>]
-                  --with Scrum                        What it should be
+              correct <projectId> --replace arkunit   The same word wherever it was said [--take <id>]
+                  --with ArchUnit                     What it should be
               camera <projectId> --at 2:30            Where you are in the picture from then on [--to 5:00]
                   --place <corner>|center|full|hidden A corner is bottomRight, bottomLeft, topRight or topLeft
                   --place 0.3,0.6                     Anywhere: the middle of the circle, as shares of the picture

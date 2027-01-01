@@ -15,7 +15,7 @@ public static class KnownWords
     /// <summary>Whisper takes about two hundred tokens before the sound; more would push the first ones out.</summary>
     private const int LongestPrompt = 500;
 
-    /// <summary>Reads "Scrum, Kubernetes" as two words. Several words in a row stay one term.</summary>
+    /// <summary>Reads "Kubernetes, ArchUnit" as two words. Several words in a row stay one term.</summary>
     public static IReadOnlyList<string> Parse(string? text) =>
         (text ?? string.Empty).Split([',', ';', '\n', '\r', '、', '，'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.Ordinal)
