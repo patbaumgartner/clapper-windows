@@ -499,6 +499,14 @@ public sealed class MainViewModelTests : IDisposable
         Assert.Equal("Scram is fun.", review.SpokenSentences[0].Sentence.Text);
         review.StepForwardCommand.Execute(null);
         Assert.Equal("Scrum is fun.", review.SpokenSentences[0].Sentence.Text);
+
+        for (var i = 0; i < 50; i++) // faster than the clock of the file system ticks
+        {
+            review.StepBackCommand.Execute(null);
+            Assert.Equal("Scram is fun.", review.SpokenSentences[0].Sentence.Text);
+            review.StepForwardCommand.Execute(null);
+            Assert.Equal("Scrum is fun.", review.SpokenSentences[0].Sentence.Text);
+        }
     }
 
     [Fact]

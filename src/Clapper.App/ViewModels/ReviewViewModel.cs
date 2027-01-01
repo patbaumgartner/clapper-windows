@@ -107,7 +107,7 @@ public sealed class ReviewViewModel : ObservableObject
     /// <summary>What was said, sentence by sentence. Empty without a transcript.</summary>
     public ObservableCollection<SentenceItem> SpokenSentences { get; } = [];
 
-    private (string Path, DateTime Written)? _transcript;
+    private (string Path, DateTime Written, long Length)? _transcript;
 
     private bool _showsText;
     /// <summary>True for the text of the take, false for the list of edits.</summary>
@@ -227,7 +227,7 @@ public sealed class ReviewViewModel : ObservableObject
     private void ShowSentences(string transcriptPath, IReadOnlyList<EditProposal> edits)
     {
         HasTranscript = File.Exists(transcriptPath);
-        (string, DateTime)? file = HasTranscript ? (transcriptPath, File.GetLastWriteTimeUtc(transcriptPath)) : null;
+        (string, DateTime, long)? file = HasTranscript ? (transcriptPath, File.GetLastWriteTimeUtc(transcriptPath), new FileInfo(transcriptPath).Length) : null;
         if (file != _transcript)
         {
             _transcript = file;
@@ -299,6 +299,13 @@ public sealed class ReviewViewModel : ObservableObject
         }
     }
 
+    /// <summary>Two quick changes can carry the same time on disk, so what this app writes is always read again.</summary>
+    private void SaveText(string projectId, string takeId, Transcript transcript)
+    {
+        _store.SaveTranscript(projectId, takeId, transcript);
+        _transcript = null;
+    }
+
     private Transcript? LoadTranscript() =>
         _main is { SelectedProject: { } project, SelectedTake: { } take } ? _store.LoadTranscript(project.Id, take.Id) : null;
 
@@ -310,7 +317,7 @@ public sealed class ReviewViewModel : ObservableObject
             {
                 if (LoadTranscript() is { } transcript)
                 {
-                    _store.SaveTranscript(project.Id, take.Id, correct(transcript));
+                    SaveText(project.Id, take.Id, correct(transcript));
                 }
             }, changesText: true);
         }
@@ -583,7 +590,7 @@ public sealed class ReviewViewModel : ObservableObject
 
             if (target.Text is { } text && _main.SelectedTake is { } take)
             {
-                _store.SaveTranscript(project.Id, take.Id, text);
+                SaveText(project.Id, take.Id, text);
             }
 
             to.Push(now);
