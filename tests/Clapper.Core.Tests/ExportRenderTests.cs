@@ -131,6 +131,23 @@ public sealed class ExportRenderTests : IDisposable
     }
 
     [SkippableFact]
+    public void A_long_lecture_with_a_hundred_moves_and_cuts_renders()
+    {
+        UseCamera("color=c=white:s=320x240:r=30:d=100", 100);
+        for (var i = 0; i < 100; i++)
+        {
+            Accept(EditKind.Cut, i + 0.1, i + 0.8); // leaves 0.3 s of each second
+            Place(i, i + 1, (i % 10) switch { 3 => CameraLook.Full, 7 => CameraLook.Hidden, _ => CameraLook.Bubble },
+                CameraMoves.Region(0.2 + 0.006 * i, 0.5, 0.3, 1280, 720));
+        }
+
+        var output = Export(ExportProfile.X);
+
+        Assert.Equal(30, _exporter.Probe(output).DurationSeconds!.Value, 0.2);
+        Assert.True(Frame(output, 93.4 * 0.3).Average() > 200, "the last full camera is missing");
+    }
+
+    [SkippableFact]
     public void A_camera_in_an_upright_video_stays_near_its_edge()
     {
         UseCamera("color=c=white:s=640x480:r=30:d=2", 2);

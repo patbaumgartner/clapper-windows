@@ -616,7 +616,8 @@ public class McpServerTests : IDisposable
     public void An_agent_can_import_a_video_and_look_at_a_frame()
     {
         Skip.If(ToolLocator.Find("ffmpeg") is null, "ffmpeg is not installed");
-        var video = Path.Combine(Directory.CreateTempSubdirectory("clapper-mcp-").FullName, "clip.mp4");
+        Directory.CreateDirectory(_root);
+        var video = Path.Combine(_root, "clip.mp4");
         new ProcessRunner().Run(ToolLocator.Ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:d=2", video]);
         var project = _store.CreateProject("Agent");
 
