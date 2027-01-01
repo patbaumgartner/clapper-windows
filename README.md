@@ -5,7 +5,7 @@
 <h1 align="center">Clapper</h1>
 
 <p align="center">
-  The screen recorder for Windows that knows what you did, not just what you said.<br>
+  The screen recorder for tutorials and lectures on Windows that knows what you did, not just what you said.<br>
   Open source. Everything stays on your PC.
 </p>
 
@@ -17,7 +17,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-dark.png">
-  <img src="docs/images/app-light.png" alt="Clapper with a coding take: the video zoomed onto a method, a timeline with colored edits below it, and suggested edits to accept or refuse on the right">
+  <img src="docs/images/app-light.png" alt="Clapper with a lecture: a slide with the lecturer in a round picture beside it, a timeline with colored edits below, and on the right the spoken text with cut sentences struck out">
 </picture>
 
 ## Why another recorder?
@@ -53,7 +53,9 @@ Want the newest state? The [snapshot](https://github.com/patbaumgartner/clapper-
 1. **Record.** Pick a screen, microphone and camera, and the sound of your PC if you need it. A small control stays on top while you work; it never shows up in the video.
 2. **Suggest edits.** Clapper finds pauses, filler words, false starts, long builds and clicks worth a zoom.
 3. **Decide.** Select a suggestion to see it in the preview. Accept it, keep things as they are, or add your own cut, zoom, title or hidden area.
-4. **Export** for YouTube, Shorts, LinkedIn, X or as a GIF, with captions, chapters and your camera in the corner.
+   Or switch to **Text**, read what you said and cut whole sentences.
+4. **Place yourself.** Drag your camera anywhere in the video, make it larger, full screen or hide it. From one moment to the next you glide to the new place.
+5. **Export** for YouTube, Shorts, LinkedIn, X or as a GIF, with captions, chapters and your camera where you put it.
 
 ## Bring your own AI agent
 

@@ -56,6 +56,7 @@ To change when an edit starts or ends, select it and drag its edges on the timel
 | Space | Play or pause |
 | ← → | Move by a second |
 | ↑ ↓, then Enter or Delete | In the list of edits: pick one, then accept it or leave it out. The next one that waits is selected. |
+| Delete | In the text: cut the selected sentences, or bring them back |
 | I, O | Start or end the selected edit at the playhead |
 | Ctrl+Z, Ctrl+Y | Take a change back, do it again |
 | Esc | Cancel a drag, close what is open |
@@ -76,6 +77,29 @@ window. It comes to the front and its place on the screen is recorded, so leave 
 ```powershell
 clapper record <project> --mic --window "PowerPoint Slide Show"
 clapper record <project> --mic --window "My Marp deck"     # part of the browser title is enough
+```
+
+### A recorded lecture, from start to end
+
+1. **Record** the screen with the slides, your microphone and your camera. Do not stop for a slip: pause, say the sentence again, go on.
+2. **Suggest edits** finds filler words ("um", "ähm", "ehm"), long pauses and sentences you started over. **Accept all**, or go through them.
+3. **Text** shows what you said, sentence by sentence, with everything that is cut struck out. Click a sentence to go there. Select one or more
+   (Shift and Ctrl work) and press **Delete** to cut them, and again to bring them back.
+4. **Place yourself.** Go to a moment and drag your camera where you want to be; the dot on its edge makes it larger or smaller. **Camera** below the video
+   has the corners, **Full screen** for the welcome or a question, and **Hidden** when the slide needs the room. Each counts from the playhead on, until the
+   next one, and you glide from place to place. To correct a place, select it in **Edits** and drag again.
+5. **Export**, with captions if you like. Everything you see in the player is in the file.
+
+On the command line:
+
+```powershell
+clapper transcribe <project>
+clapper sentences <project>                              # numbered; x is cut
+clapper cut <project> --sentences 6-7                    # --restore brings them back
+clapper camera <project> --place full                    # from the beginning
+clapper camera <project> --at 0:20 --place bottomRight
+clapper camera <project> --at 12:30 --place 0.8,0.5 --size 0.6
+clapper camera <project> --at 14:00 --place hidden
 ```
 
 ## 3. Let Clapper know more

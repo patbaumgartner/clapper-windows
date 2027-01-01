@@ -44,7 +44,7 @@ Then look at a frame wherever I run a command. If a key or password is visible, 
 Suggest three chapters. Don't accept anything, I'll review in the app.
 ```
 
-A good order for an agent: `list_projects`, `get_project`, `get_transcript`, `get_event_log`, `rough_cut`, `get_frame` before each zoom or blur,
+A good order for an agent: `list_projects`, `get_project`, `get_sentences`, `get_event_log`, `rough_cut`, `get_frame` before each zoom or blur,
 then its own suggestions. The server sends these instructions when it connects. All tools: [mcp-tools.md](mcp-tools.md).
 
 ## What an agent can and cannot do

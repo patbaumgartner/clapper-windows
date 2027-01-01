@@ -48,6 +48,21 @@ What Clapper does, and which test shows it. ✅ works and is tested, 🚧 is pla
 | ✅ | Take back any change and do it again | `MainViewModelTests.Every_change_can_be_taken_back…` |
 | ✅ | Review by keyboard | `MainViewModelTests.Deciding_by_keyboard…` |
 
+## Lectures
+
+For teachers who record instead of speaking live.
+
+| | Use case | Shown by |
+|---|---|---|
+| ✅ | Cut filler words and pauses, in English and German | `RoughCutEngineTests` |
+| ✅ | Read what was said and cut whole sentences, or bring them back | `SentencesTests`, `MainViewModelTests.Sentences_are_cut…`, `CliEndToEndTests.Whole_sentences…` |
+| ✅ | Place yourself anywhere in the video, in any size | `CameraViewTests`, `ExportRenderTests.The_camera_moves…` measures the rendered picture |
+| ✅ | Move during the video: another place, full screen, hidden | `CameraTrackTests`, `ExportRenderTests.The_camera_takes_the_whole_frame…`, `MainViewModelTests.Moving_the_camera_later…` |
+| ✅ | The same placement in an upright video and in several joined takes | `ExportRenderTests.A_camera_in_an_upright_video…`, `JoinedExportTests.Each_take_keeps_its_own_camera` |
+| ✅ | A hundred moves and cuts in one video | `ExportRenderTests.A_long_lecture…` |
+| 🚧 | Correct a word that was misheard, for the captions | |
+| 🚧 | A chapter for every slide by itself | |
+
 ## Export
 
 | | Use case | Shown by |

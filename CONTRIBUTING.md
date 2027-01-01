@@ -57,6 +57,7 @@ The icon is drawn by [assets/icon/build.py](assets/icon/build.py); do not edit t
 
 - The `.editorconfig` and the .NET analyzers (`AnalysisLevel=latest-recommended`) are the style authority.
   If a rule fights you, check whether the suppression in `.editorconfig` has a written reason before adding one.
+- Namespaces start with `PatBaumgartner.Clapper`; where Windows wants an identifier, it is `com.patbaumgartner.clapper`.
 - Names say what things are; functions do one thing; comments explain *why*, never *what*.
 - Prefer pure functions for logic (the engines are all pure); push I/O to the edges (`ProjectStore`,
   `FfmpegExporter`, `IProcessRunner`).

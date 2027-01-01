@@ -27,7 +27,7 @@ plan.json ──► TimelineCompiler ──► RenderSegment[] ──► FfmpegC
                                         └──────────► the preview in the app
 ```
 
-The preview and the export start from the same `RenderSegment` list and the same zoom formula (`ZoomWindow`), so what you see is what you get.
+The preview and the export start from the same `RenderSegment` list and the same formulas for zooms (`ZoomWindow`) and the camera (`CameraTrack`), so what you see is what you get.
 
 ## Where to look
 
@@ -40,6 +40,8 @@ The preview and the export start from the same `RenderSegment` list and the same
 | `Recording/SystemSoundRecorder`, `SoundTrackWriter` | What the PC plays (Windows), and keeping it in step with the picture |
 | `Recording/ActivityLogger` | Front window, key counts, clicks (Windows) |
 | `Transcription/*` | Runs whisper, reads its output, corrects word times against the real silences |
+| `Editing/CameraTrack`, `CameraMoves` | Where the camera is at each moment of the finished video, and how placing it becomes edits |
+| `Editing/Sentences` | The transcript as sentences; cutting them and bringing them back |
 | `Editing/RoughCutEngine` | Transcript and events in, suggestions out. A pure function |
 | `Editing/TimelineCompiler` | Accepted edits in, segments out. A pure function |
 | `Export/FfmpegCommandBuilder`, `CaptionBuilder` | Segments in, ffmpeg arguments and captions out. Pure functions |
