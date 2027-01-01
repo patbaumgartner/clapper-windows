@@ -16,7 +16,7 @@ public sealed class Options
     private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase)
     {
         "activate", "all", "all-profiles", "all-takes", "auto-approve", "clean-voice", "mic", "no-activity",
-        "test-pattern", "track-clicks", "vtt", "yes", "youtube",
+        "system-sound", "test-pattern", "track-clicks", "vtt", "yes", "youtube",
     };
 
     private readonly Dictionary<string, string?> _values = new(StringComparer.OrdinalIgnoreCase);

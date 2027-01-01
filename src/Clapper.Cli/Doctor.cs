@@ -22,6 +22,7 @@ public static class Doctor
         Check("project folder", required: true, () => WritableFolder(options.Value("root") ?? ProjectStore.DefaultRoot));
         Check("screen recording", required: false, () => DescribeScreen(options));
         Check("microphone and camera", required: false, DescribeDevices);
+        Check("system sound", required: false, DescribeSystemSound);
         Check("whisper.cpp (captions, filler words)", required: false, () => ToolLocator.Whisper
             ?? throw new InvalidOperationException($"not found. {ToolLocator.WhisperInstallHint}"));
         Check("whisper model", required: false, () => TranscriptionService.FindModel());
@@ -44,6 +45,13 @@ public static class Doctor
                 healthy &= !required;
                 stdout.WriteLine($"{(required ? "✗" : "–")} {name}: {ex.Message}");
             }
+        }
+
+        string DescribeSystemSound()
+        {
+            using var recorder = new ScreenRecorder(new ProcessRunner(), options.Value("ffmpeg"));
+            recorder.CheckSystemSound();
+            return "can be recorded with --system-sound";
         }
 
         string DescribeDevices()
