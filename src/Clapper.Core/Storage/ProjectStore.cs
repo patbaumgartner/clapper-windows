@@ -392,11 +392,12 @@ public sealed class ProjectStore
     /// Stores a fresh rough cut for a take and returns the proposals as saved. Waiting proposals of the
     /// previous rough cut are replaced. Everything with a verdict stays, and so do proposals from
     /// agents and the user; an edit the user already decided on is not proposed a second time.
-    /// Ids are numbered per project, so the rough cuts of two takes never overwrite each other.
+    /// Ids are numbered per project, so the rough cuts of two takes never overwrite each other. Other
+    /// helpers that suggest edits use their own prefix and never touch the rough cut.
     /// </summary>
-    public IReadOnlyList<EditProposal> ReplaceProposals(string projectId, string takeId, IEnumerable<EditProposal> proposals)
+    public IReadOnlyList<EditProposal> ReplaceProposals(string projectId, string takeId, IEnumerable<EditProposal> proposals, string idPrefix = RoughCutIdPrefix)
     {
-        foreach (var stale in ListProposals(projectId).Where(p => p.TakeId == takeId && IsWaitingRoughCut(p)))
+        foreach (var stale in ListProposals(projectId).Where(p => p.TakeId == takeId && IsWaiting(p, idPrefix)))
         {
             File.Delete(ProposalPath(projectId, stale.Id));
         }
@@ -417,7 +418,7 @@ public sealed class ProjectStore
             string id;
             do
             {
-                id = $"{RoughCutIdPrefix}{nextNumber++:000}";
+                id = $"{idPrefix}{nextNumber++:000}";
             }
             while (!usedIds.Add(id));
 
@@ -432,8 +433,8 @@ public sealed class ProjectStore
 
     private const string RoughCutIdPrefix = "rc-";
 
-    private static bool IsWaitingRoughCut(EditProposal proposal) =>
-        proposal.Status == EditStatus.Proposed && proposal.Id.StartsWith(RoughCutIdPrefix, StringComparison.Ordinal);
+    private static bool IsWaiting(EditProposal proposal, string idPrefix) =>
+        proposal.Status == EditStatus.Proposed && proposal.Id.StartsWith(idPrefix, StringComparison.Ordinal);
 
     private static bool IsSameEdit(EditProposal a, EditProposal b) =>
         a.Kind == b.Kind
