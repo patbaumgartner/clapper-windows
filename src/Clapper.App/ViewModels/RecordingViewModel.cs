@@ -1,9 +1,9 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
-using Clapper.Core.Recording;
-using Clapper.Core.Storage;
+using PatBaumgartner.Clapper.Core.Recording;
+using PatBaumgartner.Clapper.Core.Storage;
 
-namespace Clapper.App.ViewModels;
+namespace PatBaumgartner.Clapper.App.ViewModels;
 
 /// <summary>What to record, and the recording while it runs.</summary>
 public sealed class RecordingViewModel : ObservableObject, IDisposable

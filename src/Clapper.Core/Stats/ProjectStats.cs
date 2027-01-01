@@ -1,6 +1,6 @@
-using Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Domain;
 
-namespace Clapper.Core.Stats;
+namespace PatBaumgartner.Clapper.Core.Stats;
 
 /// <summary>Numbers that tell the story of a project: what was recorded, what was proposed, what was saved.</summary>
 /// <param name="TakeCount">Number of takes in the project.</param>

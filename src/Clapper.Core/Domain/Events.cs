@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Clapper.Core.Domain;
+namespace PatBaumgartner.Clapper.Core.Domain;
 
 /// <summary>Writes event kinds in lower case, like the hooks do and the docs show. Reading ignores case.</summary>
 public sealed class EventKindConverter() : JsonStringEnumConverter<EventKind>(System.Text.Json.JsonNamingPolicy.CamelCase);

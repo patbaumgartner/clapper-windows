@@ -2,7 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 
-namespace Clapper.Core.Runtime;
+namespace PatBaumgartner.Clapper.Core.Runtime;
 
 /// <summary>Outcome of running an external process.</summary>
 /// <param name="ExitCode">Process exit code, or -1 when the process was killed.</param>

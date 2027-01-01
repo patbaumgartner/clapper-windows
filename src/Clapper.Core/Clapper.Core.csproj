@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <RootNamespace>Clapper</RootNamespace>
+    <RootNamespace>PatBaumgartner.Clapper.Core</RootNamespace>
     <Description>Platform-independent domain model, event log, rough-cut engine, timeline compiler and ffmpeg export pipeline for Clapper.</Description>
   </PropertyGroup>
 

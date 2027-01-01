@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
-namespace Clapper.Core.Recording;
+namespace PatBaumgartner.Clapper.Core.Recording;
 
 /// <summary>
 /// Records what the PC plays, through the loopback of Windows (WASAPI), because ffmpeg cannot.

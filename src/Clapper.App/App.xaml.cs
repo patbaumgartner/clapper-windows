@@ -1,6 +1,6 @@
 using System.Windows;
 
-namespace Clapper.App;
+namespace PatBaumgartner.Clapper.App;
 
 /// <summary>The Clapper desktop application: record, review, export, all on this PC.</summary>
 public partial class App : Application

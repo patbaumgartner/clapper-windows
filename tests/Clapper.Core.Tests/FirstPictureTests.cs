@@ -1,7 +1,7 @@
-using Clapper.Core.Recording;
+using PatBaumgartner.Clapper.Core.Recording;
 using Xunit;
 
-namespace Clapper.Core.Tests;
+namespace PatBaumgartner.Clapper.Core.Tests;
 
 /// <summary>A stand-in for ffmpeg that runs but records nothing, as a graphics driver once made it do.</summary>
 public sealed class FirstPictureTests : IDisposable

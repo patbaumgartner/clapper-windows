@@ -1,10 +1,10 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using Clapper.Core.Domain;
-using Clapper.Core.Logging;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Logging;
 
-namespace Clapper.Core.Recording;
+namespace PatBaumgartner.Clapper.Core.Recording;
 
 /// <summary>
 /// Fills the event log while a recording runs: which window is in front, how many keys were pressed,

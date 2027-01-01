@@ -1,4 +1,4 @@
-namespace Clapper.Core.Domain;
+namespace PatBaumgartner.Clapper.Core.Domain;
 
 /// <summary>Your colors, font and logo, applied to every export of a project.</summary>
 public sealed class BrandKit

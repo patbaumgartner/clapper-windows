@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Clapper.Core.Domain;
+namespace PatBaumgartner.Clapper.Core.Domain;
 
 /// <summary>Shared JSON settings for everything Clapper writes to disk.</summary>
 public static class ClapperJson

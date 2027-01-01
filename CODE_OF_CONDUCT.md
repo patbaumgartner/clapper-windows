@@ -41,9 +41,8 @@ representing the community in public spaces.
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders
-responsible for enforcement at the project's GitHub repository (open an issue, or contact the maintainer via the
-email on their GitHub profile). All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to Patrick Baumgartner,
+who maintains the project, at [contact@patbaumgartner.com](mailto:contact@patbaumgartner.com). All complaints will be reviewed and investigated promptly and fairly.
 
 ## Attribution
 

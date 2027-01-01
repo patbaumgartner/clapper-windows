@@ -1,10 +1,10 @@
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Security.Cryptography;
-using Clapper.Core.Runtime;
-using Clapper.Core.Transcription;
+using PatBaumgartner.Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Transcription;
 
-namespace Clapper.Core.Setup;
+namespace PatBaumgartner.Clapper.Core.Setup;
 
 /// <summary>How far a download is.</summary>
 public readonly record struct SetupProgress(string Title, double Share, long Bytes);

@@ -1,8 +1,8 @@
-using Clapper.Core.Domain;
-using Clapper.Core.Storage;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Storage;
 using Xunit;
 
-namespace Clapper.Core.Tests;
+namespace PatBaumgartner.Clapper.Core.Tests;
 
 public sealed class EventIngestTests : IDisposable
 {

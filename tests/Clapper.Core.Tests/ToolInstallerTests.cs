@@ -4,10 +4,10 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
-using Clapper.Core.Setup;
+using PatBaumgartner.Clapper.Core.Setup;
 using Xunit;
 
-namespace Clapper.Core.Tests;
+namespace PatBaumgartner.Clapper.Core.Tests;
 
 /// <summary>Downloads from a made-up server into a temp folder. The real downloads run in the packaging workflow.</summary>
 public sealed class ToolInstallerTests : IDisposable

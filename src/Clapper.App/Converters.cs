@@ -2,9 +2,9 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
-using Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Domain;
 
-namespace Clapper.App;
+namespace PatBaumgartner.Clapper.App;
 
 /// <summary>True becomes Collapsed: the opposite of WPF's own converter.</summary>
 public sealed class HideConverter : IValueConverter

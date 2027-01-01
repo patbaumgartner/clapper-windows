@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Clapper.Core.Recording;
+namespace PatBaumgartner.Clapper.Core.Recording;
 
 /// <summary>
 /// Builds the ffmpeg argument lists for recording. Pure functions of their inputs, so the whole

@@ -2,9 +2,9 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
-using Clapper.App.ViewModels;
+using PatBaumgartner.Clapper.App.ViewModels;
 
-namespace Clapper.App.Views;
+namespace PatBaumgartner.Clapper.App.Views;
 
 /// <summary>
 /// The control that stays on top while recording. Windows leaves it out of every screen capture, so

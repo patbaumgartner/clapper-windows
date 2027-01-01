@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Clapper.Core.Domain;
+namespace PatBaumgartner.Clapper.Core.Domain;
 
 /// <summary>What kind of change an edit proposal describes.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]

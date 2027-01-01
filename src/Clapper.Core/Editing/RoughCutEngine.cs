@@ -1,8 +1,8 @@
 using System.Text;
-using Clapper.Core.Domain;
-using Clapper.Core.Storage;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Storage;
 
-namespace Clapper.Core.Editing;
+namespace PatBaumgartner.Clapper.Core.Editing;
 
 /// <summary>Tunables for the rough-cut engine. Defaults follow the way coding tutorials are recorded.</summary>
 public sealed class RoughCutOptions

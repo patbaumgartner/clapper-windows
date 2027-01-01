@@ -1,12 +1,12 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Clapper.Core.Export;
-using Clapper.Core.Recording;
-using Clapper.Core.Runtime;
-using Clapper.Core.Storage;
+using PatBaumgartner.Clapper.Core.Export;
+using PatBaumgartner.Clapper.Core.Recording;
+using PatBaumgartner.Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Storage;
 using Xunit;
 
-namespace Clapper.Core.Tests;
+namespace PatBaumgartner.Clapper.Core.Tests;
 
 /// <summary>Mixes and records with the real ffmpeg and listens to the result.</summary>
 public sealed class SystemSoundTests : IDisposable

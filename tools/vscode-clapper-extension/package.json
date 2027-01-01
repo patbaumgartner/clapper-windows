@@ -4,6 +4,11 @@
   "description": "Tells the Clapper screen recorder which file and line you are looking at. Local only, off by default.",
   "version": "0.3.0",
   "publisher": "patbaumgartner",
+  "author": {
+    "name": "Patrick Baumgartner",
+    "email": "contact@patbaumgartner.com",
+    "url": "https://patbaumgartner.com"
+  },
   "license": "Apache-2.0",
   "icon": "images/icon.png",
   "repository": {

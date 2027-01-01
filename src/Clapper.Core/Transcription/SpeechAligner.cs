@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
-using Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Domain;
 
-namespace Clapper.Core.Transcription;
+namespace PatBaumgartner.Clapper.Core.Transcription;
 
 /// <summary>
 /// Corrects whisper's word times against the sound itself. Whisper knows the words well but often

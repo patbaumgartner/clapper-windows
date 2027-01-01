@@ -1,6 +1,6 @@
-using Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Domain;
 
-namespace Clapper.Core.Editing;
+namespace PatBaumgartner.Clapper.Core.Editing;
 
 /// <summary>
 /// A zoom and the full time range it was approved for. A cut or speed-up can split the zoom over

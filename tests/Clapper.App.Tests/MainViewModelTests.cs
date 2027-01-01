@@ -1,14 +1,14 @@
 using System.IO;
-using Clapper.App.ViewModels;
-using Clapper.Core.Domain;
-using Clapper.Core.Export;
-using Clapper.Core.Recording;
-using Clapper.Core.Runtime;
-using Clapper.Core.Setup;
-using Clapper.Core.Storage;
+using PatBaumgartner.Clapper.App.ViewModels;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Export;
+using PatBaumgartner.Clapper.Core.Recording;
+using PatBaumgartner.Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Setup;
+using PatBaumgartner.Clapper.Core.Storage;
 using Xunit;
 
-namespace Clapper.App.Tests;
+namespace PatBaumgartner.Clapper.App.Tests;
 
 /// <summary>Drives the app without a window: real store, real ffmpeg, a synthetic picture instead of the screen.</summary>
 public sealed class MainViewModelTests : IDisposable

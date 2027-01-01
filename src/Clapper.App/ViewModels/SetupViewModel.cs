@@ -1,7 +1,7 @@
 using System.Windows.Input;
-using Clapper.Core.Setup;
+using PatBaumgartner.Clapper.Core.Setup;
 
-namespace Clapper.App.ViewModels;
+namespace PatBaumgartner.Clapper.App.ViewModels;
 
 /// <summary>
 /// The card at the top of the window when something is missing: ffmpeg, without which nothing works, or speech to

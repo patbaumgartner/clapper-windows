@@ -5,11 +5,11 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
-using Clapper.App.ViewModels;
-using Clapper.App.Views;
+using PatBaumgartner.Clapper.App.ViewModels;
+using PatBaumgartner.Clapper.App.Views;
 using Microsoft.Win32;
 
-namespace Clapper.App;
+namespace PatBaumgartner.Clapper.App;
 
 /// <summary>
 /// The one window. Behavior lives in the view models; this file does what only a window can:

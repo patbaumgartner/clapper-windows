@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
-namespace Clapper.Core.Setup;
+namespace PatBaumgartner.Clapper.Core.Setup;
 
 /// <summary>The programs and files Clapper can fetch when the user asks for it.</summary>
 public enum SetupPart

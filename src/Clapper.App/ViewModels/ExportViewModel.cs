@@ -1,9 +1,9 @@
 using System.Windows.Input;
-using Clapper.Core.Domain;
-using Clapper.Core.Export;
-using Clapper.Core.Storage;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Export;
+using PatBaumgartner.Clapper.Core.Storage;
 
-namespace Clapper.App.ViewModels;
+namespace PatBaumgartner.Clapper.App.ViewModels;
 
 /// <summary>A destination the user can tick.</summary>
 public sealed class ProfileChoice(ExportProfile profile, bool isSelected) : ObservableObject

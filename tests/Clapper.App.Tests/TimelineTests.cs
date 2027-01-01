@@ -1,10 +1,10 @@
 using System.Windows;
-using Clapper.App.Controls;
-using Clapper.App.ViewModels;
-using Clapper.Core.Domain;
+using PatBaumgartner.Clapper.App.Controls;
+using PatBaumgartner.Clapper.App.ViewModels;
+using PatBaumgartner.Clapper.Core.Domain;
 using Xunit;
 
-namespace Clapper.App.Tests;
+namespace PatBaumgartner.Clapper.App.Tests;
 
 /// <summary>Drags on a timeline that is 1000 wide and 10 seconds long, so 100 is one second.</summary>
 public sealed class TimelineTests

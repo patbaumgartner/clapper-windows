@@ -1,11 +1,11 @@
-using Clapper.Core.Domain;
-using Clapper.Core.Editing;
-using Clapper.Core.Export;
-using Clapper.Core.Runtime;
-using Clapper.Core.Stats;
-using Clapper.Core.Storage;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Editing;
+using PatBaumgartner.Clapper.Core.Export;
+using PatBaumgartner.Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Stats;
+using PatBaumgartner.Clapper.Core.Storage;
 
-namespace Clapper.Cli;
+namespace PatBaumgartner.Clapper.Cli;
 
 /// <summary>
 /// Builds a complete demo project out of thin air: a synthetic 40-second video, a hand-crafted

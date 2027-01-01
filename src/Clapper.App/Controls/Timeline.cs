@@ -1,10 +1,10 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
-using Clapper.App.ViewModels;
-using Clapper.Core.Domain;
+using PatBaumgartner.Clapper.App.ViewModels;
+using PatBaumgartner.Clapper.Core.Domain;
 
-namespace Clapper.App.Controls;
+namespace PatBaumgartner.Clapper.App.Controls;
 
 /// <summary>An edit and where the user dragged it to.</summary>
 public sealed record EditMove(ProposalItem Item, double Start, double End);

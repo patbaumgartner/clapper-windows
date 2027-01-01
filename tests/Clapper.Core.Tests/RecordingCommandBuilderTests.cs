@@ -1,8 +1,8 @@
-using Clapper.Core.Recording;
-using Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Recording;
+using PatBaumgartner.Clapper.Core.Runtime;
 using Xunit;
 
-namespace Clapper.Core.Tests;
+namespace PatBaumgartner.Clapper.Core.Tests;
 
 public class RecordingCommandBuilderTests
 {

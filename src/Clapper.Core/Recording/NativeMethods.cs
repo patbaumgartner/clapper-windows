@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
-namespace Clapper.Core.Recording;
+namespace PatBaumgartner.Clapper.Core.Recording;
 
 /// <summary>The few Win32 calls Clapper needs to know monitors, windows, and that something was typed.</summary>
 [SupportedOSPlatform("windows")]

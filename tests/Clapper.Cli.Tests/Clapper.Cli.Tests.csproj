@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <IsPackable>false</IsPackable>
-    <RootNamespace>Clapper.Cli.Tests</RootNamespace>
+    <RootNamespace>PatBaumgartner.Clapper.Cli.Tests</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>

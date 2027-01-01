@@ -1,10 +1,10 @@
 using System.Text.RegularExpressions;
-using Clapper.Core.Domain;
-using Clapper.Core.Editing;
-using Clapper.Core.Runtime;
-using Clapper.Core.Storage;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Editing;
+using PatBaumgartner.Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Storage;
 
-namespace Clapper.Core.Export;
+namespace PatBaumgartner.Clapper.Core.Export;
 
 /// <summary>
 /// Outcome of one export run. Chapter-mux problems are warnings, not failures: the video itself

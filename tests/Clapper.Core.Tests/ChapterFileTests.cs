@@ -1,7 +1,7 @@
-using Clapper.Core.Export;
+using PatBaumgartner.Clapper.Core.Export;
 using Xunit;
 
-namespace Clapper.Core.Tests;
+namespace PatBaumgartner.Clapper.Core.Tests;
 
 public class ChapterFileTests
 {

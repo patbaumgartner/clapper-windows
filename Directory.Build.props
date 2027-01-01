@@ -17,9 +17,12 @@
 
   <PropertyGroup>
     <Authors>Patrick Baumgartner</Authors>
+    <Company>Patrick Baumgartner</Company>
+    <PackageId>PatBaumgartner.$(MSBuildProjectName)</PackageId>
+    <PackageProjectUrl>https://patbaumgartner.com</PackageProjectUrl>
     <Product>Clapper</Product>
     <Version>0.3.0</Version>
-    <Copyright>Copyright (c) 2026 Patrick Baumgartner</Copyright>
+    <Copyright>Copyright (c) 2026-2027 Patrick Baumgartner</Copyright>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/patbaumgartner/clapper-windows</RepositoryUrl>
     <RepositoryType>git</RepositoryType>

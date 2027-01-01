@@ -1,8 +1,8 @@
 using System.Text;
-using Clapper.Core.Domain;
-using Clapper.Core.Logging;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Logging;
 
-namespace Clapper.Core.Storage;
+namespace PatBaumgartner.Clapper.Core.Storage;
 
 /// <summary>
 /// The project store: everything Clapper knows lives as plain files under one root directory.

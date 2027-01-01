@@ -101,3 +101,5 @@ dotnet run --project src/Clapper.App
 ```
 
 Contributions are welcome: [CONTRIBUTING.md](CONTRIBUTING.md). Clapper is licensed under [Apache 2.0](LICENSE).
+
+Made by [Patrick Baumgartner](https://patbaumgartner.com) · [contact@patbaumgartner.com](mailto:contact@patbaumgartner.com)

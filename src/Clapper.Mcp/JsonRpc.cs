@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
-namespace Clapper.Mcp;
+namespace PatBaumgartner.Clapper.Mcp;
 
 /// <summary>
 /// Minimal JSON-RPC 2.0 message types for the MCP stdio transport

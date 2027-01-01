@@ -1,9 +1,9 @@
 using System.Globalization;
 using System.Text;
-using Clapper.Core.Domain;
-using Clapper.Core.Editing;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Editing;
 
-namespace Clapper.Core.Export;
+namespace PatBaumgartner.Clapper.Core.Export;
 
 /// <summary>One caption, in the time of the exported video.</summary>
 public sealed record CaptionCue(double Start, double End, string Text);

@@ -1,6 +1,6 @@
-using Clapper.Core.Setup;
+using PatBaumgartner.Clapper.Core.Setup;
 
-namespace Clapper.Cli;
+namespace PatBaumgartner.Clapper.Cli;
 
 /// <summary>`clapper setup`: downloads what is missing. The Windows installer runs this too and reads its output.</summary>
 public static class Setup

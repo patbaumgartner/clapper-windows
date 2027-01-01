@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
-using Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Domain;
 
-namespace Clapper.Core.Transcription;
+namespace PatBaumgartner.Clapper.Core.Transcription;
 
 /// <summary>
 /// Parses the JSON output of whisper.cpp (and compatible engines) into a Clapper <see cref="Transcript"/>.

@@ -1,8 +1,8 @@
-using Clapper.Core.Domain;
-using Clapper.Core.Transcription;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Transcription;
 using Xunit;
 
-namespace Clapper.Core.Tests;
+namespace PatBaumgartner.Clapper.Core.Tests;
 
 /// <summary>The numbers come from a real whisper run on a voice with known pauses.</summary>
 public class SpeechAlignerTests

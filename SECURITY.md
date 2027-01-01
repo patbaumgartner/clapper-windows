@@ -19,7 +19,8 @@ Clapper is a local-first application: it has no cloud and no telemetry
 
 **Please do not open a public issue for security vulnerabilities.**
 
-[Report it privately on GitHub](https://github.com/patbaumgartner/clapper-windows/security/advisories/new) with:
+[Report it privately on GitHub](https://github.com/patbaumgartner/clapper-windows/security/advisories/new), or write to
+Patrick Baumgartner at [contact@patbaumgartner.com](mailto:contact@patbaumgartner.com), with:
 
 - A description of the vulnerability and its impact.
 - Steps to reproduce, including any relevant files from a Clapper project (redact private content).

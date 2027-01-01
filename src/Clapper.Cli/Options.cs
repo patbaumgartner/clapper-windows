@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 
-namespace Clapper.Cli;
+namespace PatBaumgartner.Clapper.Cli;
 
 /// <summary>
 /// A tiny options parser: positional arguments plus --key value, --key=value and --flag.

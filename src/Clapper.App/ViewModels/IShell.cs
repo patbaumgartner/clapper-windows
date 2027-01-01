@@ -1,4 +1,4 @@
-namespace Clapper.App.ViewModels;
+namespace PatBaumgartner.Clapper.App.ViewModels;
 
 /// <summary>What the view models need from the window around them. Tests put a fake in its place.</summary>
 public interface IShell

@@ -1,8 +1,8 @@
 using System.Text;
 using System.Text.Json;
-using Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Domain;
 
-namespace Clapper.Core.Logging;
+namespace PatBaumgartner.Clapper.Core.Logging;
 
 /// <summary>
 /// Appends event records to a take's events.jsonl file. Every free-text field passes through

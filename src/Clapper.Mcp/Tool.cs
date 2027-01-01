@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Clapper.Mcp;
+namespace PatBaumgartner.Clapper.Mcp;
 
 /// <summary>One tool exposed to MCP clients.</summary>
 /// <param name="Name">Tool name used in tools/call.</param>

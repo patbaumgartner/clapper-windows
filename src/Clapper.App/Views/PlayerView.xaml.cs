@@ -4,11 +4,11 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
-using Clapper.App.ViewModels;
-using Clapper.Core.Domain;
-using Clapper.Core.Editing;
+using PatBaumgartner.Clapper.App.ViewModels;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Editing;
 
-namespace Clapper.App.Views;
+namespace PatBaumgartner.Clapper.App.Views;
 
 /// <summary>
 /// Plays the take and, on request, plays it as the finished video: skips what is cut, speeds up,

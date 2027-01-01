@@ -1,4 +1,4 @@
-namespace Clapper.Core.Domain;
+namespace PatBaumgartner.Clapper.Core.Domain;
 
 /// <summary>Status of a single take in the project lifecycle.</summary>
 public enum TakeStatus

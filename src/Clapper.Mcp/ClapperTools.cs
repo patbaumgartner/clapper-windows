@@ -2,15 +2,15 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Clapper.Core.Domain;
-using Clapper.Core.Editing;
-using Clapper.Core.Export;
-using Clapper.Core.Runtime;
-using Clapper.Core.Stats;
-using Clapper.Core.Storage;
-using Clapper.Core.Transcription;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Editing;
+using PatBaumgartner.Clapper.Core.Export;
+using PatBaumgartner.Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Stats;
+using PatBaumgartner.Clapper.Core.Storage;
+using PatBaumgartner.Clapper.Core.Transcription;
 
-namespace Clapper.Mcp;
+namespace PatBaumgartner.Clapper.Mcp;
 
 /// <summary>
 /// Builds the full Clapper tool surface. Every tool works on plain files through

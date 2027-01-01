@@ -1,9 +1,9 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
-using Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Domain;
 
-namespace Clapper.App.Controls;
+namespace PatBaumgartner.Clapper.App.Controls;
 
 /// <summary>A frame on the video that can be moved and resized; everything around it is dimmed.</summary>
 public sealed class RegionEditor : FrameworkElement

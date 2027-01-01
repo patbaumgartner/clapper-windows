@@ -1,4 +1,4 @@
-namespace Clapper.Core.Recording;
+namespace PatBaumgartner.Clapper.Core.Recording;
 
 /// <summary>
 /// What to record. The builder turns this into ffmpeg arguments; the recorder runs them.

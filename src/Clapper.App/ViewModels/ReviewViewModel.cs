@@ -1,15 +1,15 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Input;
-using Clapper.Core.Domain;
-using Clapper.Core.Editing;
-using Clapper.Core.Export;
-using Clapper.Core.Runtime;
-using Clapper.Core.Stats;
-using Clapper.Core.Storage;
-using Clapper.Core.Transcription;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Editing;
+using PatBaumgartner.Clapper.Core.Export;
+using PatBaumgartner.Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Stats;
+using PatBaumgartner.Clapper.Core.Storage;
+using PatBaumgartner.Clapper.Core.Transcription;
 
-namespace Clapper.App.ViewModels;
+namespace PatBaumgartner.Clapper.App.ViewModels;
 
 /// <summary>The suggestions for the selected take, the user's verdicts, and what the video becomes with them.</summary>
 public sealed class ReviewViewModel : ObservableObject

@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
-namespace Clapper.Core.Recording;
+namespace PatBaumgartner.Clapper.Core.Recording;
 
 /// <summary>One monitor, numbered the way the user counts them: the primary one is 1.</summary>
 /// <param name="Number">Position in the list, starting at 1.</param>

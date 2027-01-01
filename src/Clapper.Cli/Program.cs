@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace Clapper.Cli;
+namespace PatBaumgartner.Clapper.Cli;
 
 /// <summary>Entry point: `clapper` on the command line.</summary>
 public static class Program

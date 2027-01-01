@@ -1,4 +1,4 @@
-namespace Clapper.Core.Runtime;
+namespace PatBaumgartner.Clapper.Core.Runtime;
 
 /// <summary>
 /// Finds the external tools Clapper drives. PATH comes first; the usual package-manager folders

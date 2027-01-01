@@ -1,7 +1,7 @@
 using System.IO;
 using System.Text.Json;
 
-namespace Clapper.App.ViewModels;
+namespace PatBaumgartner.Clapper.App.ViewModels;
 
 /// <summary>Choices worth remembering between two starts. A plain file, like everything else.</summary>
 public sealed record AppSettings

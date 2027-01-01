@@ -7,7 +7,7 @@
     <!-- Lets Linux/macOS build (not run) the WPF project, so CI stays multi-OS. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>Clapper.App</AssemblyName>
-    <RootNamespace>Clapper.App</RootNamespace>
+    <RootNamespace>PatBaumgartner.Clapper.App</RootNamespace>
     <ApplicationIcon>Assets\clapper.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Description>Clapper: record what you did, not just what you said.</Description>

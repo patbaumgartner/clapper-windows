@@ -1,7 +1,7 @@
 using System.Globalization;
-using Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Domain;
 
-namespace Clapper.App.ViewModels;
+namespace PatBaumgartner.Clapper.App.ViewModels;
 
 /// <summary>One suggested edit, in words a person would use.</summary>
 public sealed class ProposalItem(EditProposal proposal, Action<ProposalItem> textChanged) : ObservableObject

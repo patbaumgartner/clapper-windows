@@ -2,9 +2,9 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
-using Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Runtime;
 
-namespace Clapper.Core.Recording;
+namespace PatBaumgartner.Clapper.Core.Recording;
 
 /// <summary>
 /// Records screen (and optionally microphone, system sound and camera) by driving ffmpeg, and finalizes the result.

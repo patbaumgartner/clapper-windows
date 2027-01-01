@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace Clapper.App.ViewModels;
+namespace PatBaumgartner.Clapper.App.ViewModels;
 
 /// <summary>Times the way people read them.</summary>
 public static class Format

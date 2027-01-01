@@ -21,10 +21,13 @@ AppId={{6E0B7C52-5B5B-4C5E-9C0B-5D6E2C1B7F31}
 AppName=Clapper
 AppVersion={#Version}
 AppVerName=Clapper {#Version}
-AppPublisher=Clapper contributors
-AppPublisherURL=https://github.com/patbaumgartner/clapper-windows
+AppPublisher=Patrick Baumgartner
+AppPublisherURL=https://patbaumgartner.com
+AppContact=contact@patbaumgartner.com
 AppSupportURL=https://github.com/patbaumgartner/clapper-windows/issues
 VersionInfoVersion={#Numbers}
+VersionInfoCompany=Patrick Baumgartner
+VersionInfoCopyright=Copyright (c) 2026-2027 Patrick Baumgartner
 DefaultDirName={autopf}\Clapper
 PrivilegesRequired=lowest
 #if Rid == "win-arm64"

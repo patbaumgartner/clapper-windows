@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <RootNamespace>Clapper.Mcp</RootNamespace>
+    <RootNamespace>PatBaumgartner.Clapper.Mcp</RootNamespace>
     <Description>Model Context Protocol (stdio) server that lets Claude Code, Codex, Cursor and any other MCP client read Clapper projects and propose edits.</Description>
   </PropertyGroup>
 

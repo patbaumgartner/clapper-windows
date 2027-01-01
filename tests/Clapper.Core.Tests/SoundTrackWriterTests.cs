@@ -1,8 +1,8 @@
 using System.Runtime.InteropServices;
-using Clapper.Core.Recording;
+using PatBaumgartner.Clapper.Core.Recording;
 using Xunit;
 
-namespace Clapper.Core.Tests;
+namespace PatBaumgartner.Clapper.Core.Tests;
 
 /// <summary>Sound has to sit at its time on the clock, whatever the sound card delivers or leaves out.</summary>
 public sealed class SoundTrackWriterTests : IDisposable

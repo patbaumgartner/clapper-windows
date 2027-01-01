@@ -1,11 +1,11 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Clapper.Core.Domain;
-using Clapper.Core.Editing;
-using Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Editing;
+using PatBaumgartner.Clapper.Core.Runtime;
 
-namespace Clapper.Core.Export;
+namespace PatBaumgartner.Clapper.Core.Export;
 
 /// <summary>What ffprobe learned about a media file.</summary>
 /// <param name="DurationSeconds">Duration in seconds, or null when unknown.</param>

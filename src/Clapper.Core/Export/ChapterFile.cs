@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Clapper.Core.Export;
+namespace PatBaumgartner.Clapper.Core.Export;
 
 /// <summary>
 /// Writes and reads ffmpeg's ffmetadata chapter files, the format ffmpeg uses to embed

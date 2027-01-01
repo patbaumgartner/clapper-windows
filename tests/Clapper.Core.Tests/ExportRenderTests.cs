@@ -1,12 +1,12 @@
 using System.Globalization;
-using Clapper.Core.Domain;
-using Clapper.Core.Editing;
-using Clapper.Core.Export;
-using Clapper.Core.Runtime;
-using Clapper.Core.Storage;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Editing;
+using PatBaumgartner.Clapper.Core.Export;
+using PatBaumgartner.Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Storage;
 using Xunit;
 
-namespace Clapper.Core.Tests;
+namespace PatBaumgartner.Clapper.Core.Tests;
 
 /// <summary>
 /// Renders with the real ffmpeg and looks at the pixels. Comparing filter strings cannot tell

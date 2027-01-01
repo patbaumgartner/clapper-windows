@@ -1,13 +1,13 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Clapper.Core.Domain;
-using Clapper.Core.Export;
-using Clapper.Core.Runtime;
-using Clapper.Core.Storage;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Export;
+using PatBaumgartner.Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Storage;
 using Xunit;
 
-namespace Clapper.Core.Tests;
+namespace PatBaumgartner.Clapper.Core.Tests;
 
 /// <summary>Joins real takes with the real ffmpeg. Whether picture and sound still meet after a join shows only in the file.</summary>
 public sealed class JoinedExportTests : IDisposable

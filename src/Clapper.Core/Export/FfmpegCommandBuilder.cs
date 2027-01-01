@@ -1,8 +1,8 @@
 using System.Globalization;
-using Clapper.Core.Domain;
-using Clapper.Core.Editing;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Editing;
 
-namespace Clapper.Core.Export;
+namespace PatBaumgartner.Clapper.Core.Export;
 
 /// <summary>Everything one render needs. Paths are inputs only; building the command touches no file.</summary>
 public sealed record RenderRequest

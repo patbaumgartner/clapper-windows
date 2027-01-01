@@ -1,4 +1,4 @@
-namespace Clapper.Core.Recording;
+namespace PatBaumgartner.Clapper.Core.Recording;
 
 /// <summary>
 /// Writes sound to a file so that the first sample belongs to the first frame of the video and every

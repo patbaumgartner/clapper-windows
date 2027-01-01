@@ -1,7 +1,7 @@
-using Clapper.Core.Domain;
-using Clapper.Core.Export;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Export;
 
-namespace Clapper.Core.Storage;
+namespace PatBaumgartner.Clapper.Core.Storage;
 
 /// <summary>Turns an existing video (OBS, Game Bar, a phone) into a take.</summary>
 public static class TakeImporter

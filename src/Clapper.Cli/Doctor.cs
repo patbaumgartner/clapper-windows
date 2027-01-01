@@ -1,10 +1,10 @@
-using Clapper.Core.Export;
-using Clapper.Core.Recording;
-using Clapper.Core.Runtime;
-using Clapper.Core.Storage;
-using Clapper.Core.Transcription;
+using PatBaumgartner.Clapper.Core.Export;
+using PatBaumgartner.Clapper.Core.Recording;
+using PatBaumgartner.Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Storage;
+using PatBaumgartner.Clapper.Core.Transcription;
 
-namespace Clapper.Cli;
+namespace PatBaumgartner.Clapper.Cli;
 
 /// <summary>`clapper doctor`: says what works on this machine, and how to get what does not.</summary>
 public static class Doctor

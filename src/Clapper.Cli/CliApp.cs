@@ -1,16 +1,16 @@
 using System.Globalization;
 using System.Reflection;
-using Clapper.Core.Domain;
-using Clapper.Core.Editing;
-using Clapper.Core.Export;
-using Clapper.Core.Recording;
-using Clapper.Core.Runtime;
-using Clapper.Core.Stats;
-using Clapper.Core.Storage;
-using Clapper.Core.Transcription;
-using Clapper.Mcp;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Editing;
+using PatBaumgartner.Clapper.Core.Export;
+using PatBaumgartner.Clapper.Core.Recording;
+using PatBaumgartner.Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Stats;
+using PatBaumgartner.Clapper.Core.Storage;
+using PatBaumgartner.Clapper.Core.Transcription;
+using PatBaumgartner.Clapper.Mcp;
 
-namespace Clapper.Cli;
+namespace PatBaumgartner.Clapper.Cli;
 
 /// <summary>
 /// The clapper command line. Every command is a thin wrapper around Clapper.Core, so what

@@ -1,9 +1,9 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Runtime;
 
-namespace Clapper.Core.Recording;
+namespace PatBaumgartner.Clapper.Core.Recording;
 
 /// <summary>
 /// Finds the fastest way to read a monitor. Whether the graphics card can do it depends on the

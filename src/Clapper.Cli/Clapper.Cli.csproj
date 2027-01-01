@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <RootNamespace>Clapper.Cli</RootNamespace>
+    <RootNamespace>PatBaumgartner.Clapper.Cli</RootNamespace>
     <AssemblyName>clapper</AssemblyName>
     <Description>Command line for Clapper: record metadata, rough cut, export and the MCP server.</Description>
   </PropertyGroup>

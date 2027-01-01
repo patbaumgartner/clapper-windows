@@ -1,9 +1,9 @@
-using Clapper.Core.Domain;
-using Clapper.Core.Export;
-using Clapper.Core.Runtime;
-using Clapper.Core.Storage;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Export;
+using PatBaumgartner.Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Storage;
 
-namespace Clapper.Core.Recording;
+namespace PatBaumgartner.Clapper.Core.Recording;
 
 /// <summary>What a finished recording produced.</summary>
 /// <param name="Success">True when the take was recorded, finalized and saved.</param>

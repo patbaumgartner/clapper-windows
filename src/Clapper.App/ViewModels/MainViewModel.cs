@@ -1,13 +1,13 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Input;
-using Clapper.Core.Domain;
-using Clapper.Core.Export;
-using Clapper.Core.Recording;
-using Clapper.Core.Runtime;
-using Clapper.Core.Storage;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Export;
+using PatBaumgartner.Clapper.Core.Recording;
+using PatBaumgartner.Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Storage;
 
-namespace Clapper.App.ViewModels;
+namespace PatBaumgartner.Clapper.App.ViewModels;
 
 public sealed record ProjectItem(string Id, string Name, int TakeCount)
 {

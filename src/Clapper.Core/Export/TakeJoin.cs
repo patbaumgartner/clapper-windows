@@ -1,9 +1,9 @@
 using System.Globalization;
 using System.Text;
-using Clapper.Core.Domain;
-using Clapper.Core.Editing;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Editing;
 
-namespace Clapper.Core.Export;
+namespace PatBaumgartner.Clapper.Core.Export;
 
 /// <summary>One rendered take on its way into a joined video.</summary>
 /// <param name="Path">The rendered file: H.264 picture, uncompressed sound.</param>

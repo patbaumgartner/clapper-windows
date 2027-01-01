@@ -4,7 +4,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using Microsoft.Win32;
 
-namespace Clapper.App;
+namespace PatBaumgartner.Clapper.App;
 
 /// <summary>Follows the light or dark setting of Windows, title bars included, also while the app runs.</summary>
 public static class ThemeManager

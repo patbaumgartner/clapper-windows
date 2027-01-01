@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace Clapper.Core.Logging;
+namespace PatBaumgartner.Clapper.Core.Logging;
 
 /// <summary>
 /// Masks secrets before anything is written to disk. The event log records command lines,

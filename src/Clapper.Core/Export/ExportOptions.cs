@@ -1,4 +1,4 @@
-namespace Clapper.Core.Export;
+namespace PatBaumgartner.Clapper.Core.Export;
 
 /// <summary>Where the camera bubble sits when a take was recorded with a camera.</summary>
 public enum CameraPosition

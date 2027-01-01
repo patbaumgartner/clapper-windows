@@ -1,9 +1,9 @@
 using System.Text;
 using System.Text.Json;
-using Clapper.Core.Domain;
-using Clapper.Core.Logging;
+using PatBaumgartner.Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Logging;
 
-namespace Clapper.Core.Storage;
+namespace PatBaumgartner.Clapper.Core.Storage;
 
 /// <summary>What an ingest run did.</summary>
 /// <param name="Added">Events that were new and are in the take's log now.</param>

@@ -1,7 +1,7 @@
 using System.Windows.Input;
-using Clapper.Core.Domain;
+using PatBaumgartner.Clapper.Core.Domain;
 
-namespace Clapper.App.ViewModels;
+namespace PatBaumgartner.Clapper.App.ViewModels;
 
 /// <summary>A kind of edit the user can add by hand.</summary>
 public sealed record EditChoice(EditKind Kind, string Name, string Hint)

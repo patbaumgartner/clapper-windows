@@ -1,8 +1,8 @@
 using System.Text.Json.Nodes;
-using Clapper.Core.Export;
-using Clapper.Core.Storage;
+using PatBaumgartner.Clapper.Core.Export;
+using PatBaumgartner.Clapper.Core.Storage;
 
-namespace Clapper.Mcp;
+namespace PatBaumgartner.Clapper.Mcp;
 
 /// <summary>
 /// The Clapper MCP server: JSON-RPC 2.0 over stdio, newline-delimited.

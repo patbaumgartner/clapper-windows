@@ -1,6 +1,6 @@
 using System.Runtime.Versioning;
 
-namespace Clapper.Core.Recording;
+namespace PatBaumgartner.Clapper.Core.Recording;
 
 /// <summary>An open window, as the user sees it in the title bar.</summary>
 /// <param name="Handle">Windows' handle of it.</param>
