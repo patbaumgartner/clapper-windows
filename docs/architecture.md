@@ -46,6 +46,8 @@ The preview and the export start from the same `RenderSegment` list and the same
 | `Export/FfmpegExporter`, `ExportService` | Run it, report progress, clean up |
 | `Logging/SecretMasker` | The only place that masks. The shell hooks mirror its rules |
 | `Runtime/*` | Finds tools and runs processes |
+| `Setup/*` | Downloads ffmpeg, whisper.cpp and a model when asked. The only network code |
+| `installer/` | The Windows installer. Runs `clapper setup` |
 | `Clapper.App/ViewModels` | What the app does, without any window |
 | `Clapper.App/Views`, `Controls`, `Themes` | How it looks |
 

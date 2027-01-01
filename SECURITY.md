@@ -2,7 +2,7 @@
 
 ## Scope
 
-Clapper is a local-first application: it has **no network code**, no cloud, and no telemetry
+Clapper is a local-first application: it has no cloud and no telemetry
 ([ADR-0003](docs/adr/0003-local-first.md)). The security-relevant surfaces are therefore:
 
 1. **The event log and secret masking** — whether secrets can reach disk or an agent through Clapper
@@ -11,7 +11,9 @@ Clapper is a local-first application: it has **no network code**, no cloud, and 
    ([ADR-0004](docs/adr/0004-file-based-project-format.md)). Ids and output paths can come from an agent and are checked.
 3. **The MCP server** — whether a connected agent can do anything the user did not approve
    ([ADR-0006](docs/adr/0006-mcp-server-design.md), [ADR-0007](docs/adr/0007-proposal-approval-model.md)).
-4. **External process invocation** — ffmpeg/whisper argument handling (`IProcessRunner`, no shell interpolation).
+4. **Downloads** — `clapper setup`, the app and the installer fetch ffmpeg, whisper.cpp and a model when asked, over HTTPS and only with the
+   SHA-256 in `ToolDownload` ([ADR-0018](docs/adr/0018-setup-and-installer.md)). This is the only network code.
+5. **External process invocation** — ffmpeg/whisper argument handling (`IProcessRunner`, no shell interpolation).
 
 ## Reporting a vulnerability
 

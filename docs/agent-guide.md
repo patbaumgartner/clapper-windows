@@ -10,7 +10,7 @@ Use the full path of the `clapper` command line from the [latest release](https:
 **Claude Code**
 
 ```powershell
-claude mcp add clapper -- C:\path\to\clapper.exe mcp
+claude mcp add clapper -- clapper mcp
 ```
 
 **Codex**, in `~/.codex/config.toml`:

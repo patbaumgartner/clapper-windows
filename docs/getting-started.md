@@ -2,26 +2,29 @@
 
 ## 1. Install
 
-You need **ffmpeg**. Clapper records and renders with it.
+**Windows:** download `clapper-setup-…-win-x64.exe` (or `…-win-arm64.exe`) from the
+[latest release](https://github.com/patbaumgartner/clapper-windows/releases/latest) and start it. It installs the app and the command line for your
+user, and downloads ffmpeg and speech to text if you do not have them. Skipped something? The app offers it at the top of its window.
 
-| System | Command |
-|---|---|
-| Windows | `winget install Gyan.FFmpeg` |
-| macOS | `brew install ffmpeg-full` (the plain `ffmpeg` cannot draw titles) |
-| Debian, Ubuntu | `sudo apt install ffmpeg` |
-
-Version 6 or newer is recommended. Then download Clapper from the
-[latest release](https://github.com/patbaumgartner/clapper-windows/releases/latest):
+All files of a release:
 
 | File | What it is |
 |---|---|
-| `clapper-app-…-win-x64.zip`, `…-win-arm64.zip` | The desktop app |
+| `clapper-setup-….exe` | The installer for Windows |
+| `clapper-app-…-win-….zip` | The desktop app without an installer: unpack it and start `Clapper.App.exe` |
 | `clapper-…-win-x64.zip`, `…-linux-x64.tar.gz`, `…-osx-arm64.tar.gz`, … | The command line, with the shell hooks |
 | `clapper-vscode-….vsix` | The VS Code extension |
 | `SHA256SUMS.txt` | Checksums of all files |
 
-Nothing else to install; .NET is included. The files are not code-signed yet, so Windows SmartScreen (and Gatekeeper on macOS)
-may ask before the first start.
+.NET is included. The files are not code-signed yet, so Windows SmartScreen (and Gatekeeper on macOS) may ask before the first start.
+
+**Without the installer**, `clapper setup` downloads what is missing:
+
+| System | ffmpeg (6 or newer) | Speech to text |
+|---|---|---|
+| Windows | `clapper setup ffmpeg` or `winget install Gyan.FFmpeg` | `clapper setup whisper` |
+| Debian, Ubuntu | `sudo apt install ffmpeg` | `clapper setup whisper` |
+| macOS | `brew install ffmpeg-full` (the plain `ffmpeg` cannot draw titles) | `brew install whisper-cpp`, then `clapper setup whisper` for the model |
 
 Check your machine:
 
@@ -33,7 +36,7 @@ It lists what works and how to get what is missing.
 
 ## 2. Record in the app
 
-1. Start `Clapper.App.exe` and name your first project.
+1. Start **Clapper** and name your first project.
 2. Press **Record**, pick screen, microphone and camera, and press **Start recording**. The window steps aside.
 3. A small control stays on top. It is left out of the video.
 
@@ -72,14 +75,11 @@ each recording by themselves, and long builds are sped up instead of cut.
 **Which line you were on.** The [VS Code extension](../tools/vscode-clapper-extension/README.md) does the same for file and line.
 
 **What you said.** Filler words, pauses, false starts and captions need a transcript. Clapper makes it on your machine with
-[whisper.cpp](https://github.com/ggml-org/whisper.cpp):
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp). The installer fetches it; otherwise press **Install** in the app or run `clapper setup whisper` (200 MB).
+**Suggest edits** then listens to the take first. The language is detected.
 
-1. Get `whisper-cli`. macOS: `brew install whisper-cpp`. Windows and Linux: download `whisper-bin-…` from the newest
-   [release](https://github.com/ggml-org/whisper.cpp/releases) whose name starts with `b`, unpack it and add the folder to `PATH`.
-2. Download a model into `.clapper/models` in your home folder. [ggml-small.bin](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin)
-   (about 490 MB) is a good start; [ggml-base.bin](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin) (about 150 MB) is faster.
-
-**Suggest edits** listens to the take first once both are there. The language is detected.
+For more accuracy, put a larger model such as [ggml-medium.bin](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.bin) (1.5 GB)
+into `.clapper/models` in your home folder. The largest one is used.
 
 ## The same on the command line
 
@@ -112,6 +112,7 @@ Already have a video from OBS or the Game Bar? `clapper add <project> --video pa
 
 ## Good to know
 
+- **Removing Clapper:** uninstall it in the Windows settings. That also removes what it downloaded, but never your recordings.
 - **Where things are:** `Videos\Clapper` (`~/Clapper` without a videos folder), as plain files. Set `CLAPPER_ROOT` to use another folder.
 - **Large screens:** Clapper records with the graphics card when it can. `clapper doctor` says so. The fallback works everywhere but drops
   frames in 4K; so does recording a single window.

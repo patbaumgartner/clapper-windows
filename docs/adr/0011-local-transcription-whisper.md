@@ -41,3 +41,5 @@ A run with the real whisper.cpp on a voice with known pauses showed three proble
 
 The language is passed on to whisper and detected by default. Before, `--language de` only labeled the result and whisper listened for English.
 Without `--model`, the largest installed model is used.
+
+`clapper setup whisper`, the app and the installer fetch whisper.cpp and a model, see [ADR-0018](0018-setup-and-installer.md).
