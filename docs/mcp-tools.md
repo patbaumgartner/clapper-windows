@@ -30,6 +30,7 @@ Every suggestion carries a `reason` that the user reads next to it.
 |---|---|---|
 | `rough_cut` | `projectId`, `takeId?`, `autoApprove?` | The built-in first pass. `autoApprove` accepts everything; only for users who asked for that |
 | `propose_cut` | `projectId`, `takeId`, `start`, `end`, `reason` | Removing a part |
+| `correct_transcript` | `projectId`, `takeId?`, `sentence?`, `text?`, `wrong?`, `right?` | Puts right what was misheard: one sentence, or a word everywhere. Applies at once, so ask first |
 | `propose_sentence_cuts` | `projectId`, `takeId`, `sentences`, `reason` | Removing whole sentences by number, such as `3,7-9`. The cut falls into the pauses |
 | `propose_speed_up` | …, `speed?` | Playing a part faster, 4x by default. Right for builds and test runs |
 | `propose_zoom` | …, `x`, `y`, `width`, `height` | Moving the picture onto a region and back |

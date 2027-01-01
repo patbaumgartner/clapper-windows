@@ -30,4 +30,4 @@ which are hard to find on a timeline and easy to find in a text.
 - Positive: the app, the command line and agents can do the same, with one implementation.
 - Positive: filler words that are cut show as struck out inside their sentence, so the text is also a review.
 - Negative: the camera stays what it was filmed as. The background is not removed, and nothing follows the face.
-- Negative: words whisper got wrong cannot be corrected in the app yet.
+- Words whisper got wrong can be corrected since 0.5.0. Only the text changes: a corrected word takes over the time of the one it replaces, so no cut moves.

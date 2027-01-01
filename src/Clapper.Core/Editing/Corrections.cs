@@ -30,14 +30,14 @@ public static class Corrections
         if (!HasWords(transcript))
         {
             var segments = transcript.Segments.Where(s => !string.IsNullOrWhiteSpace(s.Text)).ToList();
-            segments[number - 1] = new TranscriptSegment { Start = segments[number - 1].Start, End = segments[number - 1].End, Text = string.Join(' ', spoken) };
+            segments[number - 1] = new TranscriptSegment { Start = segments[number - 1].Start, End = segments[number - 1].End, Text = Writing.Join(spoken) };
             return With(transcript, transcript.Words, segments);
         }
 
         var words = Ordered(transcript);
         var first = sentences.Take(number - 1).Sum(s => s.Words.Count);
         var count = sentences[number - 1].Words.Count;
-        var corrected = Retell(words.GetRange(first, count), spoken);
+        var corrected = Retell(InPieces(words.GetRange(first, count)), spoken);
         words.RemoveRange(first, count);
         words.InsertRange(first, corrected);
         return WithWords(transcript, words);
@@ -59,8 +59,9 @@ public static class Corrections
         var count = 0;
         if (!HasWords(transcript))
         {
-            var pattern = $@"(?<!\w){string.Join(@"\W+", Words(misheard.Wrong).Select(w => Regex.Escape(w.Trim(Punctuation))))}(?!\w)";
-            var replacement = string.Join(' ', right);
+            var (before, after) = wrong.Any(Writing.IsUnspaced) ? (string.Empty, string.Empty) : (@"(?<!\w)", @"(?!\w)");
+            var pattern = $@"{before}{string.Join(wrong.Any(Writing.IsUnspaced) ? @"\W*" : @"\W+", Words(misheard.Wrong).Select(w => Regex.Escape(w.Trim(Writing.Punctuation))))}{after}";
+            var replacement = Writing.Join(right);
             var segments = transcript.Segments.Select(s => new TranscriptSegment
             {
                 Start = s.Start,
@@ -74,7 +75,7 @@ public static class Corrections
             return (count == 0 ? transcript : With(transcript, transcript.Words, segments), count);
         }
 
-        var words = Ordered(transcript);
+        var words = wrong.Any(Writing.IsUnspaced) ? InPieces(Ordered(transcript)) : Ordered(transcript);
         var result = new List<TranscriptWord>();
         for (var i = 0; i < words.Count;)
         {
@@ -109,34 +110,36 @@ public static class Corrections
     public static Misheard? Find(string before, string after)
     {
         var (old, now) = (Words(before), Words(after));
-        var changes = Compare(old, now).Where(c => c.OldCount != 1 || c.NewCount != 1 || old[c.Old].Trim(Punctuation) != now[c.New].Trim(Punctuation)).ToList();
+        var changes = Compare(old, now).Where(c => c.OldCount != 1 || c.NewCount != 1 || old[c.Old].Trim(Writing.Punctuation) != now[c.New].Trim(Writing.Punctuation)).ToList();
         if (changes is not [{ OldCount: > 0, NewCount: > 0 } change])
         {
             return null;
         }
 
-        const int mostWords = 3; // more than that is a rewritten sentence, not a name that was misheard
-        var wrong = string.Join(' ', old.GetRange(change.Old, change.OldCount)).Trim(Punctuation);
-        var right = string.Join(' ', now.GetRange(change.New, change.NewCount)).Trim(Punctuation);
+        // More than a few words are a rewritten sentence, not a name that was misheard.
+        var mostWords = Writing.IsUnspaced(before) ? 8 : 3;
+        var wrong = Writing.Join(old.GetRange(change.Old, change.OldCount)).Trim(Writing.Punctuation);
+        var right = Writing.Join(now.GetRange(change.New, change.NewCount)).Trim(Writing.Punctuation);
         return change.OldCount <= mostWords && change.NewCount <= mostWords && wrong.Length > 0 && right.Length > 0 ? new Misheard(wrong, right) : null;
     }
 
-    private static readonly char[] Punctuation = [.. ".,;:!?…\"'“”„«»‹›()[]–—-"];
+    private static List<string> Words(string text) => Writing.Pieces(text);
 
-    private static List<string> Words(string text) =>
-        [.. text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)];
+    private static string Key(string word) => word.Trim().Trim(Writing.Punctuation).ToUpperInvariant();
 
-    private static string Key(string word) => word.Trim().Trim(Punctuation).ToUpperInvariant();
+    private static string Before(string word) => word.Trim() is var w ? w[..^w.TrimStart(Writing.Punctuation).Length] : string.Empty;
 
-    private static string Before(string word) => word.Trim() is var w ? w[..^w.TrimStart(Punctuation).Length] : string.Empty;
-
-    private static string After(string word) => word.Trim() is var w ? w[w.TrimEnd(Punctuation).Length..] : string.Empty;
+    private static string After(string word) => word.Trim() is var w ? w[w.TrimEnd(Writing.Punctuation).Length..] : string.Empty;
 
     private static bool HasWords(Transcript transcript) =>
         transcript.HasWordTimings && transcript.Words.Any(w => !string.IsNullOrWhiteSpace(w.Text));
 
     private static List<TranscriptWord> Ordered(Transcript transcript) =>
         [.. transcript.Words.Where(w => !string.IsNullOrWhiteSpace(w.Text)).OrderBy(w => w.Start)];
+
+    /// <summary>Without spaces whisper's words are arbitrary; single characters can be compared with what was typed.</summary>
+    private static List<TranscriptWord> InPieces(List<TranscriptWord> words) =>
+        [.. words.SelectMany(w => Words(w.Text) is { Count: > 1 } pieces ? Share([w], pieces) : [w])];
 
     /// <summary>The new words with the times of the old ones.</summary>
     private static List<TranscriptWord> Retell(List<TranscriptWord> heard, List<string> spoken)
@@ -264,7 +267,7 @@ public static class Corrections
         var touched = words.Where(w => !known.Contains(w)).Concat(transcript.Words.Where(w => !kept.Contains(w))).Select(Middle).ToList();
         return With(transcript, words, [.. transcript.Segments.Select(s => !touched.Any(t => t >= s.Start && t < s.End)
             ? s
-            : new TranscriptSegment { Start = s.Start, End = s.End, Text = string.Join(' ', words.Where(w => Middle(w) >= s.Start && Middle(w) < s.End).Select(w => w.Text.Trim())) })]);
+            : new TranscriptSegment { Start = s.Start, End = s.End, Text = Writing.Join(words.Where(w => Middle(w) >= s.Start && Middle(w) < s.End).Select(w => w.Text)) })]);
     }
 
     private static double Middle(TranscriptWord word) => (word.Start + word.End) / 2;
