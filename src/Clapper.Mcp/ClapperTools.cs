@@ -160,10 +160,11 @@ public static class ClapperTools
                 ctx.GetStats),
             new Tool("list_export_profiles", "Export targets: youtube, shorts, linkedin, x and gif with their resolutions.",
                 ToolArgs.ObjectSchema(), Context.ListExportProfiles),
-            new Tool("export_video", "Renders the accepted edit plan of a take into a final video with ffmpeg: trims, speed-ups, zooms, blurs, title overlays and embedded chapters. Requires the take to have a recorded video file and ffmpeg on PATH.",
+            new Tool("export_video", "Renders the accepted edit plan of a take into a final video with ffmpeg: trims, speed-ups, zooms, blurs, title overlays and embedded chapters. With takeIds, several takes become one video. Requires each take to have a recorded video file and ffmpeg on PATH.",
                 ToolArgs.ObjectSchema(
                     ("projectId", ToolArgs.StringProperty("Project id."), true),
                     ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false),
+                    ("takeIds", ToolArgs.StringListProperty("Join these takes into one video, in this order, each with its own accepted edits. Use instead of takeId. Without accepted chapters, each take's title becomes a chapter."), false),
                     ("profile", ToolArgs.StringProperty("youtube, shorts, linkedin, x or gif. Defaults to youtube."), false),
                     ("profiles", ToolArgs.StringProperty("Comma-separated profiles to render at once (remixes), e.g. \"youtube,shorts\". Overrides profile."), false),
                     ("captions", ToolArgs.StringProperty("off, srt, vtt (a file next to the video) or burn (rendered into the picture). Needs a transcript. Default off."), false),
@@ -604,7 +605,8 @@ public static class ClapperTools
 
         public ToolOutcome ExportVideo(JsonNode? args)
         {
-            var (project, take) = ResolveTake(args);
+            var takeIds = ToolArgs.GetStringListOrNull(args, "takeIds");
+            var (project, take) = takeIds is null ? ResolveTake(args) : (ResolveTakes(args, takeIds), null);
 
             var profilesText = ToolArgs.GetStringOrNull(args, "profiles");
             var profiles = profilesText is not null
@@ -631,7 +633,9 @@ public static class ClapperTools
                 ExportResult result;
                 try
                 {
-                    result = service.Export(Store, project.Id, take.Id, profile, outputPath, exportOptions);
+                    result = take is null
+                        ? service.ExportJoined(Store, project.Id, takeIds, profile, outputPath, exportOptions)
+                        : service.Export(Store, project.Id, take.Id, profile, outputPath, exportOptions);
                 }
                 catch (InvalidOperationException ex)
                 {
@@ -733,6 +737,21 @@ public static class ClapperTools
                 0 => throw new ToolParameterException($"Project '{project.Id}' has no takes yet."),
                 _ => throw new ToolParameterException($"Project '{project.Id}' has {takes.Count} takes: {string.Join(", ", takes.Select(t => t.Id))}. Pass takeId."),
             };
+        }
+
+        /// <summary>Checks a list of takes before anything is rendered.</summary>
+        private Project ResolveTakes(JsonNode? args, IReadOnlyList<string> takeIds)
+        {
+            var project = RequireProject(ToolArgs.GetString(args, "projectId"));
+            if (ToolArgs.GetStringOrNull(args, "takeId") is not null)
+            {
+                throw new ToolParameterException("Pass takeId or takeIds, not both.");
+            }
+
+            var known = Store.ListTakes(project.Id).Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+            return takeIds.FirstOrDefault(id => !known.Contains(id)) is { } unknown
+                ? throw new ToolParameterException($"Take '{unknown}' not found in project '{project.Id}'.")
+                : project;
         }
 
         private EditProposal SaveProposal(Project project, TakeMeta take, EditKind kind, double start, double end, string reason, Action<EditProposal>? complete = null)
