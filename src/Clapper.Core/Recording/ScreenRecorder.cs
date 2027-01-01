@@ -113,6 +113,8 @@ public sealed partial class ScreenRecorder : IDisposable
         catch
         {
             StopSystemSound(); // its file is in the take folder, which is about to be deleted
+            _process.Dispose();
+            _process = null;
             throw;
         }
     }
@@ -145,6 +147,18 @@ public sealed partial class ScreenRecorder : IDisposable
         }
 
         _systemSound = null;
+    }
+
+    /// <summary>When the first frame was captured, as ffmpeg reported it. Only measured for system sound on Windows.</summary>
+    internal DateTimeOffset? PictureStart
+    {
+        get
+        {
+            lock (_stderr)
+            {
+                return _pictureStart;
+            }
+        }
     }
 
     /// <summary>When the first frame was captured, or null while that is still being measured.</summary>
@@ -389,6 +403,7 @@ public sealed partial class ScreenRecorder : IDisposable
 
         StopSystemSound();
         _process?.Dispose();
+        _process = null; // disposing twice is allowed
         GC.SuppressFinalize(this);
     }
 }
