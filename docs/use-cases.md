@@ -49,7 +49,7 @@ What Clapper does, and which test shows it. ✅ works and is tested, 🚧 is pla
 | ✅ | Less noise and even loudness | `ExportRenderTests.Burned_captions_and_cleaned_voice…` |
 | ✅ | Hundreds of cuts in one video | `ExportRenderTests.Hundreds_of_cuts…` |
 | ✅ | Progress, and a cancel that leaves no half file | `ExportRenderTests.Canceling…` |
-| 🚧 | Join several takes into one video | |
+| ✅ | Join several takes into one video, each with its own edits | `JoinedExportTests`, `TakeJoinTests`, `CliEndToEndTests.Export_joins_all_takes…`, `MainViewModelTests.Several_takes…` |
 
 ## Work with an agent
 

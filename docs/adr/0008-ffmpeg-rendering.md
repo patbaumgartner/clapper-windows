@@ -46,3 +46,5 @@ Rendering with the real ffmpeg on every system, and looking at the result, chang
 - **Finished videos are BT.709 and say so**, whatever the source was.
 - **A file gets its name when it is complete.** Canceled and failed exports leave nothing behind.
 - **Cutting everything is an error.** It used to export the whole take.
+- **Takes are joined after rendering.** Each take is rendered with the same settings, then the picture is copied and only the sound is compressed
+  again, once. Every piece of AAC has padding at its ends, so joining compressed sound drifts a little with every take.

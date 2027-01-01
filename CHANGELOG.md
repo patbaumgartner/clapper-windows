@@ -19,6 +19,8 @@ All notable changes to this project are documented here. The format follows
 - **Captions** as SRT or VTT, or in the picture, in step with the edits.
 - **Your camera** as a round bubble in a corner, cut together with the screen.
 - **Smooth zooms**, and suggestions for them where you click, if you switch that on.
+- **Several takes in one video**, each with its own edits: **All takes, in order** in the app, `export --all-takes` or `--takes` on the command line,
+  `takeIds` for agents. Takes without sound or with another size fit in, chapters and captions move along.
 - **Cleaner sound** (`--clean-voice`), a **soft background** for vertical videos, a **logo** and **GIF** export.
 - **The front window and key counts** are logged while recording on Windows. Never which keys.
 - **Shell hooks for bash and zsh**, for WSL and Git Bash too, and a **VS Code extension** that logs file and line. Their events join a recording by themselves.
@@ -42,6 +44,7 @@ All notable changes to this project are documented here. The format follows
 - **When two areas were hidden at the same time, only the first one was.** Hidden areas are now replaced by a few averaged colors.
 - **Secrets that were not masked:** `GITHUB_TOKEN=…`, `--password …`, `curl -u …`, quoted values with spaces, and many vendors' tokens.
 - **The PowerShell hook never logged anything usable:** its lines were not valid JSON, and it logged the end of a command as its start and every failed cmdlet as a success.
+- **Exports of some mono recordings never finished** with ffmpeg 9. Mono sound is now saved at 128 kbit/s instead of 192.
 - The rough cut of a second take overwrote the suggestions of the first, accepted ones included.
 - A take was lost when you selected another project before pressing Stop. The timer in the app stood still, and takes over a minute showed the wrong length.
 - `--language` was not passed on to whisper, pauses inside a sentence were not found, and pause cuts could clip the last word.
