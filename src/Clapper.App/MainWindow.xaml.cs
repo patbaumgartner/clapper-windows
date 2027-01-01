@@ -121,14 +121,30 @@ public partial class MainWindow : Window, IShell, IDisposable
     {
         if (e.Key == Key.Escape)
         {
+            if (Player.CancelDrag())
+            {
+                return;
+            }
+
             CloseSheets();
             _main.IsNamingProject = false;
             _main.Review.NewEdit.IsOpen = false;
             return;
         }
 
+        var sheetIsOpen = _main.Recording.IsOpen || _main.Export.IsOpen;
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            if (!sheetIsOpen && Keyboard.FocusedElement is not TextBox)
+            {
+                e.Handled = StepThroughChanges(e.Key, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+            }
+
+            return;
+        }
+
         var typing = Keyboard.FocusedElement is TextBox or Button or CheckBox or ComboBox;
-        if (typing || !_main.HasVideo || _main.Recording.IsOpen || _main.Export.IsOpen)
+        if (typing || !_main.HasVideo || sheetIsOpen)
         {
             return;
         }
@@ -144,11 +160,52 @@ public partial class MainWindow : Window, IShell, IDisposable
             case Key.Right:
                 Player.Skip(1);
                 break;
+            case Key.I:
+                Player.MoveSelectedEdge(start: true);
+                break;
+            case Key.O:
+                Player.MoveSelectedEdge(start: false);
+                break;
+            case Key.Enter or Key.Delete when EditList.IsKeyboardFocusWithin: // elsewhere, Delete could be meant for a take
+                _main.Review.DecideSelected(accept: e.Key == Key.Enter);
+                FocusSelectedEdit();
+                break;
             default:
                 return;
         }
 
         e.Handled = true;
+    }
+
+    private bool StepThroughChanges(Key key, bool shift)
+    {
+        var command = key switch
+        {
+            Key.Z when !shift => _main.Review.StepBackCommand,
+            Key.Z or Key.Y => _main.Review.StepForwardCommand,
+            _ => null,
+        };
+        if (command?.CanExecute(null) != true)
+        {
+            return false;
+        }
+
+        command.Execute(null);
+        return true;
+    }
+
+    /// <summary>The list was filled anew, which drops the focus; the arrow keys should go on from the same card.</summary>
+    private void FocusSelectedEdit()
+    {
+        if (_main.Review.Selected is not { } item)
+        {
+            EditList.Focus();
+            return;
+        }
+
+        EditList.ScrollIntoView(item);
+        EditList.UpdateLayout();
+        (EditList.ItemContainerGenerator.ContainerFromItem(item) as UIElement)?.Focus();
     }
 
     private void NewProject_Click(object sender, RoutedEventArgs e)

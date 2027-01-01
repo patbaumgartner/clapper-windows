@@ -33,6 +33,7 @@ public partial class PlayerView : UserControl
         DataContextChanged += (_, _) => Attach();
         TimelineBar.Seek += (_, time) => SeekTo(time);
         TimelineBar.Picked += (_, item) => _main!.Review.Selected = item;
+        TimelineBar.Moved += (_, move) => _main!.Review.Move(move.Item, move.Start, move.End);
         Unloaded += (_, _) => Pause();
     }
 
@@ -350,6 +351,22 @@ public partial class PlayerView : UserControl
     {
         Pause();
         Review.NewEdit.Open(_position, Duration);
+    }
+
+    public bool CancelDrag() => TimelineBar.CancelDrag();
+
+    /// <summary>Moves an edge of the selected edit to the playhead: the keyboard's way to drag it.</summary>
+    public void MoveSelectedEdge(bool start)
+    {
+        if (Review.Selected is { IsRejected: false } item)
+        {
+            var (from, to) = (item.Proposal.Start, item.Proposal.End);
+            var isPoint = item.Kind == EditKind.Chapter;
+            if (isPoint || (start ? _position < to : _position > from))
+            {
+                Review.Move(item, start || isPoint ? _position : from, start && !isPoint ? to : _position);
+            }
+        }
     }
 
     public void StartHere() => Review.NewEdit.StartHere(_position);
