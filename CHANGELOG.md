@@ -6,11 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-01
+
+A handout for your students, and a Clapper that learns your words.
+
 ### Added
 
 - **A handout for your students.** A PDF with every slide and what you said to it, without what you cut. Areas you hid stay hidden. A4 with
-  three slides a page, your words beside them, and lines for notes. Tick **Handout (PDF)** when
-  you export. Also `clapper handout`, and `write_handout` for agents (30 tools now).
+  three slides a page, your words beside them, and lines for notes. Tick **Handout (PDF)** when you export. Also `clapper handout`, and `write_handout` for agents (30 tools now).
 - **Clapper learns your words.** Names and terms you correct in the text are remembered for the project, and the next take is heard right. Or enter them
   before, above **Turn speech into text**. Also `clapper words`, and `words` in the `transcribe` tool for agents.
 - Listening to a take and looking for slides show how far they are.
@@ -146,7 +149,8 @@ Made for lectures that are recorded instead of given live.
 - The Windows desktop app (WPF capture + review UI) is in active development; see the
   [README status table](README.md#what-works-today) and [ADR-0012](docs/adr/0012-screen-capture-approach.md).
 
-[Unreleased]: https://github.com/patbaumgartner/clapper-windows/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/patbaumgartner/clapper-windows/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/patbaumgartner/clapper-windows/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/patbaumgartner/clapper-windows/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/patbaumgartner/clapper-windows/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/patbaumgartner/clapper-windows/compare/v0.1.0...v0.3.0
