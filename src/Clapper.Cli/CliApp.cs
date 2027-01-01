@@ -179,6 +179,7 @@ public static class CliApp
             TestPattern = testPattern,
             RecordMic = options.Has("mic") || options.Has("mic-device"),
             MicDevice = options.Value("mic-device"),
+            RecordSystemSound = options.Has("system-sound"),
             RecordCamera = options.Has("camera") || options.Has("camera-device"),
             CameraDevice = options.Value("camera-device"),
             LogActivity = !options.Has("no-activity"),
@@ -191,7 +192,7 @@ public static class CliApp
         var title = options.Value("title") ?? $"Take {DateTimeOffset.Now:yyyy-MM-dd HH:mm}";
 
         stdout.WriteLine($"Sources: {(spec.TestPattern ? "test pattern" : spec.WindowTitle is { } window ? $"window \"{window}\"" : "screen")}" +
-            (spec.RecordMic ? " + mic" : string.Empty) + (spec.RecordCamera ? " + camera" : string.Empty));
+            (spec.RecordMic ? " + mic" : string.Empty) + (spec.RecordSystemSound ? " + system sound" : string.Empty) + (spec.RecordCamera ? " + camera" : string.Empty));
 
         string takeId;
         try
@@ -241,6 +242,11 @@ public static class CliApp
         if (outcome.CameraPath is not null)
         {
             stdout.WriteLine($"Camera: {outcome.CameraPath}");
+        }
+
+        if (outcome.Warning is not null)
+        {
+            stderr.WriteLine($"warning: {outcome.Warning}");
         }
 
         var ingested = EventIngest.Run(store, projectId, store.LoadTake(projectId, takeId)!);
@@ -313,6 +319,10 @@ public static class CliApp
             if (outcome.Success)
             {
                 stdout.WriteLine($"Recovered {take.Id} \"{take.Title}\": {outcome.DurationSeconds:0.0}s.");
+                if (outcome.Warning is not null)
+                {
+                    stderr.WriteLine($"warning: {outcome.Warning}");
+                }
             }
             else
             {
@@ -1041,6 +1051,7 @@ public static class CliApp
                   --monitor <n|all>                   Which monitor (default: the main one)
                   --window <title>                    One window instead of a monitor
                   --mic, --mic-device <name>          Your voice
+                  --system-sound                      What the computer plays: videos, calls, notifications
                   --camera, --camera-device <name>    Your camera, kept as a separate file
                   --track-clicks                      Log click positions for zoom proposals (off by default)
                   --no-activity                       Do not log the front window and key counts
