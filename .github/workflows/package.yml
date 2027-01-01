@@ -63,6 +63,27 @@ jobs:
             -p:Version="$VERSION" -o out/app
           cp LICENSE out/app/
 
+      # whisper.cpp needs Microsoft's C++ runtime, which a fresh Windows does not have. Microsoft allows
+      # passing these files on; clapper setup puts them next to whisper.
+      - name: Add the C++ runtime
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $arch = $env:RID -replace '^win-'
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $names = 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'vcomp140.dll'
+          $files = Get-ChildItem "$vs\VC\Redist\MSVC\*\$arch\Microsoft.VC*.*\*.dll" | Where-Object { $names -contains $_.Name } |
+            Sort-Object FullName -Descending | Group-Object Name | ForEach-Object { $_.Group[0] }
+          foreach ($needed in 'msvcp140.dll', 'vcruntime140.dll') {
+            if ($files.Name -notcontains $needed) { throw "$needed for $arch was not found in $vs" }
+          }
+          foreach ($folder in 'out/cli/runtime', 'out/app/runtime') {
+            New-Item -ItemType Directory $folder | Out-Null
+            $files | Copy-Item -Destination $folder
+          }
+          $files | Format-Table Name, Length, FullName -AutoSize
+
       - name: Check that the published command line runs
         if: matrix.run
         run: out/cli/clapper --version | grep -F "$VERSION"
@@ -74,6 +95,16 @@ jobs:
           Compress-Archive out/cli/* "dist/clapper-$env:LABEL-$env:RID.zip"
           Compress-Archive out/app/* "dist/clapper-app-$env:LABEL-$env:RID.zip"
         shell: pwsh
+      - name: Build the installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DVersion=$env:VERSION" "/DLabel=$env:LABEL" "/DRid=$env:RID" installer/clapper.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install, check and uninstall
+        if: runner.os == 'Windows' && matrix.run
+        shell: pwsh
+        run: installer/test-installer.ps1 -Installer "dist/clapper-setup-$env:LABEL-$env:RID.exe"
       - name: Archive (Linux, macOS)
         if: runner.os != 'Windows'
         run: mkdir dist && tar -czf "dist/clapper-$LABEL-$RID.tar.gz" -C out/cli .
