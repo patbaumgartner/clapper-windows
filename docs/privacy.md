@@ -1,11 +1,13 @@
 # Privacy
 
-Clapper records screens, voices and code. This page says exactly what is written to disk and what leaves your machine: nothing.
+Clapper records screens, voices and code. This page says exactly what is written to disk, and that nothing of it leaves your machine.
 
 ## The promise
 
 1. **No cloud.** No upload, no sync, no account, no update check.
-2. **No telemetry.** Clapper contains no network code.
+2. **No telemetry.** Clapper goes online for one thing only: to download ffmpeg, whisper.cpp or a speech model, when you press **Install**, run
+   `clapper setup`, or leave them ticked in the installer. The files come from GitHub and Hugging Face, which see your IP address as with any download. Nothing about you or your
+   recordings is sent.
 3. **Everything runs locally:** recording and rendering (ffmpeg), speech to text (whisper.cpp), the suggestions (Clapper itself).
 4. **Your agent is your choice.** The MCP server talks to the agent you connect over standard input and output. If that agent runs in a
    cloud, its privacy rules apply to what it reads, including frames of your video when it asks for them.
@@ -23,9 +25,10 @@ Everything is in `Videos\Clapper` (or `CLAPPER_ROOT`):
 | `takes/*/transcript.json` | What you said, if you transcribed it |
 | `edits/`, `exports/`, `brandkits/` | Suggestions, decisions, finished videos, colors |
 
-Two things live elsewhere:
+Three things live elsewhere:
 
 - **Settings** of the app (last screen, microphone and camera, and which switches were on): `%APPDATA%\Clapper\settings.json`.
+- **Downloaded tools**, if you asked for them: `%LOCALAPPDATA%\Clapper\tools` (`~/.clapper/tools` on Linux and macOS).
 - **Staged events** of the shell log and the VS Code extension, only if you installed them: `%LOCALAPPDATA%\Clapper\staging`
   (`~/.clapper/staging` on Linux and macOS). They are commands you ran *whether or not* a recording was running, with secrets masked.
   Clapper picks out what belongs to a take and drops entries older than 14 days whenever it reads the file.

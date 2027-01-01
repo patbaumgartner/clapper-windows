@@ -14,6 +14,14 @@ What Clapper does, and which test shows it. ✅ works and is tested, 🚧 is pla
 | ✅ | Import a video from any other recorder | `CliEndToEndTests.Add_imports_an_existing_video…` |
 | ✅ | Record what the PC plays, without an extra device, in step with the picture | `SystemSoundTests.What_the_computer_plays…` plays a tone and finds it in the take (skipped without a playback device); `SoundTrackWriterTests` |
 
+## Set up
+
+| | Use case | Shown by |
+|---|---|---|
+| ✅ | One installer for everything on Windows, without administrator rights, and removed cleanly | `installer/test-installer.ps1`, with every change |
+| ✅ | The app says what is missing and installs it with a click, or leaves you alone | `MainViewModelTests.Missing_tools…`, `Not_now…` |
+| ✅ | A download that was exchanged, broke off or was canceled changes nothing | `ToolInstallerTests` |
+
 ## Know what happened
 
 | | Use case | Shown by |

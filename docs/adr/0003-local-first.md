@@ -15,7 +15,7 @@ credentials on screen), privacy is not a feature — it is the product's spine.
 3. **All processing local:** rendering (ffmpeg), transcription (whisper.cpp), editing (the core engine).
 4. **Agents are local too:** the MCP server runs on stdio on the user's machine; the agent it serves (Claude Code,
    Codex, Cursor) may itself be cloud-based — that is the *user's* choice and their agent's privacy model, but
-   Clapper adds no network calls of its own.
+   Clapper adds no network calls of its own. (Since 0.3.0 it can download its tools when asked, see [ADR-0018](0018-setup-and-installer.md).)
 5. **The project store is plain files** (ADR-0004): a user can back up, version, or delete everything by copying
    or removing one folder.
 

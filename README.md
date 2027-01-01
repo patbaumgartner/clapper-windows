@@ -36,16 +36,15 @@ sentence you started over. **Every suggestion waits for your yes.**
 
 ## Install
 
-1. Get ffmpeg, which does the recording and rendering:
+Download `clapper-setup-…-win-x64.exe` from the [latest release](https://github.com/patbaumgartner/clapper-windows/releases/latest) and start it.
+(There is a `win-arm64` one too.)
 
-   ```powershell
-   winget install Gyan.FFmpeg
-   ```
+It needs no administrator rights and also fetches what Clapper works with: [ffmpeg](https://ffmpeg.org) to record and export,
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) to understand what you say, on your PC.
 
-2. Download `clapper-app-…-win-x64.zip` from the [latest release](https://github.com/patbaumgartner/clapper-windows/releases/latest),
-   unpack it and start `Clapper.App.exe`. (There is a `win-arm64` build too.)
+Prefer a zip, or on Linux or macOS? See [Getting started](docs/getting-started.md#1-install).
 
-The app is not code-signed yet, so Windows SmartScreen may ask before the first start.
+The installer is not code-signed yet, so Windows SmartScreen may ask: **More info**, then **Run anyway**.
 
 Want the newest state? The [snapshot](https://github.com/patbaumgartner/clapper-windows/releases/tag/snapshot) is rebuilt with every change on `main`.
 
@@ -62,7 +61,7 @@ Claude Code, Codex, Cursor and other [MCP](https://modelcontextprotocol.io) clie
 look at frames, and suggest edits. The app shows them as they arrive.
 
 ```powershell
-claude mcp add clapper -- C:\path\to\clapper.exe mcp
+claude mcp add clapper -- clapper mcp
 ```
 
 See the [agent guide](docs/agent-guide.md).
@@ -80,6 +79,7 @@ The command line has everything the app has. Try the whole loop without a camera
 
 ```
 clapper doctor     # what is installed, and how to get what is missing
+clapper setup      # downloads what is missing
 clapper demo       # builds a demo project and exports it
 ```
 
