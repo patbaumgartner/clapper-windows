@@ -7,6 +7,7 @@ import math
 import pathlib
 import subprocess
 
+# The cyan of patbaumgartner.com is #00AFE1; the tile runs from a little lighter to a little darker.
 HERE = pathlib.Path(__file__).parent
 REPO = HERE.parent.parent
 
@@ -51,15 +52,15 @@ def icon(small):
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}" role="img" aria-label="Clapper">
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FF7A59"/>
-      <stop offset="1" stop-color="#F0304A"/>
+      <stop offset="0" stop-color="#22C3F0"/>
+      <stop offset="1" stop-color="#0098CC"/>
     </linearGradient>
     <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset="1" stop-color="#FFF1EE"/>
+      <stop offset="1" stop-color="#EEF9FD"/>
     </linearGradient>
     <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
-      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#8E0F2A" flood-opacity="0.28"/>
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#004A66" flood-opacity="0.28"/>
     </filter>
     <mask id="cut">
       <rect width="{size}" height="{size}" fill="#fff"/>
@@ -83,6 +84,15 @@ def render(svg, size, target):
     subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), str(svg), "-o", str(target)], check=True)
 
 
+def installer_side(icon_svg):
+    """The tall picture on the first and last page of the Windows installer."""
+    picture = HERE / ".side-icon.png"
+    render(icon_svg, 260, picture)
+    subprocess.run(["convert", "-size", "492x942", "gradient:#F4FCFF-#D6F2FB", str(picture), "-gravity", "center", "-composite",
+                    "-strip", str(REPO / "installer/side.png")], check=True)
+    picture.unlink()
+
+
 def main():
     large, small = HERE / "clapper.svg", HERE / "clapper-small.svg"
     large.write_text(icon(small=False), encoding="utf-8")
@@ -90,6 +100,8 @@ def main():
 
     render(large, 512, HERE / "clapper-512.png")
     render(large, 128, REPO / "tools/vscode-clapper-extension/images/icon.png")
+
+    installer_side(large)
 
     frames = []
     for size in (16, 20, 24, 32, 40, 48, 64, 128, 256):

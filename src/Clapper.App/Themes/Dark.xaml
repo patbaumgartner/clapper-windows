@@ -10,9 +10,9 @@
     <SolidColorBrush x:Key="Text" Color="#F5F5F7"/>
     <SolidColorBrush x:Key="Secondary" Color="#A1A1A7"/>
     <SolidColorBrush x:Key="Line" Color="#3D3D40"/>
-    <SolidColorBrush x:Key="Accent" Color="#0A78F0"/>
-    <SolidColorBrush x:Key="AccentHover" Color="#2B8DFA"/>
-    <SolidColorBrush x:Key="AccentSoft" Color="#3D0A84FF"/>
+    <SolidColorBrush x:Key="Accent" Color="#0C86B0"/>
+    <SolidColorBrush x:Key="AccentHover" Color="#1399C7"/>
+    <SolidColorBrush x:Key="AccentSoft" Color="#4000AFE1"/>
     <SolidColorBrush x:Key="Record" Color="#E8303A"/>
     <SolidColorBrush x:Key="RecordHover" Color="#F2434C"/>
     <SolidColorBrush x:Key="Positive" Color="#32D158"/>
