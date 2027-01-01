@@ -42,6 +42,9 @@ The preview and the export start from the same `RenderSegment` list and the same
 | `Transcription/*` | Runs whisper, reads its output, corrects word times against the real silences |
 | `Editing/CameraTrack`, `CameraMoves` | Where the camera is at each moment of the finished video, and how placing it becomes edits |
 | `Editing/Sentences` | The transcript as sentences; cutting them and bringing them back |
+| `Editing/Corrections` | New text for misheard words, with the times of the old ones |
+| `Editing/SpeechHabits`, `Domain/Writing` | What differs between languages: filler words, sentence ends, scripts without spaces |
+| `Slides/SlideDetector`, `SlideChapters` | Where a new slide appears, and a chapter suggestion for each |
 | `Editing/RoughCutEngine` | Transcript and events in, suggestions out. A pure function |
 | `Editing/TimelineCompiler` | Accepted edits in, segments out. A pure function |
 | `Export/FfmpegCommandBuilder`, `CaptionBuilder` | Segments in, ffmpeg arguments and captions out. Pure functions |

@@ -44,6 +44,11 @@ Then look at a frame wherever I run a command. If a key or password is visible, 
 Suggest three chapters. Don't accept anything, I'll review in the app.
 ```
 
+```text
+Find the slides in my lecture and give me a chapter for each. Then read the sentences and list
+names and technical terms that were misheard; correct them once I agree.
+```
+
 A good order for an agent: `list_projects`, `get_project`, `get_sentences`, `get_event_log`, `rough_cut`, `get_frame` before each zoom or blur,
 then its own suggestions. The server sends these instructions when it connects. All tools: [mcp-tools.md](mcp-tools.md).
 

@@ -10,7 +10,10 @@ All notable changes to this project are documented here. The format follows
 
 - **Correct what was misheard.** Double-click a sentence in **Text**, or press F2, and type what you really said. Every word keeps its time, so cuts stay and
   captions stay in step. When the same word is wrong elsewhere, Clapper offers to correct it everywhere. Also `clapper correct`, and `correct_transcript`
-  for agents (28 tools).
+  for agents (29 tools now).
+- **A chapter for every slide.** **Chapters from slides** looks through the recording and suggests a chapter for each new slide, named after its title. Points
+  that appear one by one do not count as new slides, and slides you only passed are left out. Titles are read by the text recognition of Windows, on your PC;
+  on Linux and macOS the slides are numbered. Also `clapper slides`, and `find_slides` for agents.
 - **Choose the language you speak.** It is still detected; when that goes wrong, pick it above **Turn speech into text**, or click the language under the text
   to listen again. `--language` also takes `de-CH` or `German`.
 

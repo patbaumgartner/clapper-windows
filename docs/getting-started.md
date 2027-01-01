@@ -69,7 +69,7 @@ If the app or the PC goes down while recording, the next start brings the take b
 ### Slides
 
 PowerPoint, Marp in the browser, and anything else that fills a screen: start the recording, then start the slideshow as always. Everything is recorded at full frame rate, and the
-small control stays out of the video. Press **Chapter** (Ctrl+Shift+F7) when a new topic begins.
+small control stays out of the video. Press **Chapter** (Ctrl+Shift+F7) when a new topic begins, or let **Chapters from slides** do it afterwards.
 
 With two monitors, record the one with the slides; presenter view and notes stay private on the other. On the command line you can also name the
 window. It comes to the front and its place on the screen is recorded, so leave it there:
@@ -89,7 +89,9 @@ clapper record <project> --mic --window "My Marp deck"     # part of the browser
 4. **Place yourself.** Go to a moment and drag your camera where you want to be; the dot on its edge makes it larger or smaller. **Camera** below the video
    has the corners, **Full screen** for the welcome or a question, and **Hidden** when the slide needs the room. Each counts from the playhead on, until the
    next one, and you glide from place to place. To correct a place, select it in **Edits** and drag again.
-5. **Export**, with captions if you like. Everything you see in the player is in the file.
+5. **Chapters from slides** suggests a chapter for every slide, with its title. Keep those you like and change a name right in the list. Slides you
+   showed for less than ten seconds are left out.
+6. **Export**, with captions if you like. Everything you see in the player is in the file.
 
 On the command line:
 
@@ -97,6 +99,7 @@ On the command line:
 clapper transcribe <project>
 clapper sentences <project>                              # numbered; x is cut
 clapper cut <project> --sentences 6-7                    # --restore brings them back
+clapper slides <project>                                 # a chapter for every slide
 clapper correct <project> --sentence 12 --text "Scrum has three roles."
 clapper correct <project> --replace scram --with Scrum   # everywhere
 clapper camera <project> --place full                    # from the beginning

@@ -62,7 +62,7 @@ For teachers who record instead of speaking live.
 | ✅ | The same placement in an upright video and in several joined takes | `ExportRenderTests.A_camera_in_an_upright_video…`, `JoinedExportTests.Each_take_keeps_its_own_camera` |
 | ✅ | A hundred moves and cuts in one video | `ExportRenderTests.A_long_lecture…` |
 | ✅ | Correct a word that was misheard, once or everywhere; captions follow, cuts stay | `CorrectionsTests`, `MainViewModelTests.A_misheard_word…`, `CliEndToEndTests.Misheard…` |
-| 🚧 | A chapter for every slide by itself | |
+| ✅ | A chapter for every slide by itself, named after its title on Windows | `SlideTests`; 27 of 27 slides in two real decks, by hand |
 
 ## Export
 
