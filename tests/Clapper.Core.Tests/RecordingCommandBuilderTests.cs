@@ -1,4 +1,5 @@
 using Clapper.Core.Recording;
+using Clapper.Core.Runtime;
 using Xunit;
 
 namespace Clapper.Core.Tests;
@@ -26,6 +27,22 @@ public class RecordingCommandBuilderTests
         // The GOP is pinned to 2s so chunk boundaries land on keyframes (the segment muxer can
         // only split there) and the final video keeps a seek-friendly keyframe every 2s.
         Assert.Equal("60", ArgAfter(args, "-g"));
+    }
+
+    [Fact]
+    public void The_sound_of_a_mono_microphone_does_not_hang_the_encoder()
+    {
+        // At 192k, ffmpeg 9 never finishes this: a short beep after silence in one channel.
+        var args = RecordingCommandBuilder.BuildRecordArguments(
+            new RecordingSpec { Platform = CapturePlatform.Windows, RecordMic = true, MicDevice = "mic" }, "chunk_%03d.mp4", null);
+
+        var result = new ProcessRunner().Run(
+            ToolLocator.Ffmpeg,
+            ["-v", "error", "-f", "lavfi", "-i", "aevalsrc='if(between(t,1,1.1),0.5*sin(2*PI*880*t),0)':s=48000:d=3:c=mono",
+                "-c:a", ArgAfter(args, "-c:a"), "-b:a", ArgAfter(args, "-b:a"), "-f", "null", "-"],
+            timeout: TimeSpan.FromSeconds(20));
+
+        Assert.True(result.Success, result.StdErr);
     }
 
     [Fact]

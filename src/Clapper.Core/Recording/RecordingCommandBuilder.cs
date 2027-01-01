@@ -92,7 +92,9 @@ public static partial class RecordingCommandBuilder
 
         if (audioInput >= 0 || systemSoundInput >= 0)
         {
-            arguments.AddRange(["-c:a", "aac", "-b:a", "192k"]);
+            // Not 192k: a microphone may have one channel, and there ffmpeg 9 can hang in the middle of
+            // the recording, see FfmpegCommandBuilder.SoundCodec.
+            arguments.AddRange(["-c:a", "aac", "-b:a", "160k"]);
         }
         else
         {
