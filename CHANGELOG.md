@@ -45,7 +45,8 @@ All notable changes to this project are documented here. The format follows
 - **When two areas were hidden at the same time, only the first one was.** Hidden areas are now replaced by a few averaged colors.
 - **Secrets that were not masked:** `GITHUB_TOKEN=…`, `--password …`, `curl -u …`, quoted values with spaces, and many vendors' tokens.
 - **The PowerShell hook never logged anything usable:** its lines were not valid JSON, and it logged the end of a command as its start and every failed cmdlet as a success.
-- **Exports of some mono recordings never finished** with ffmpeg 9. Mono sound is now saved at 128 kbit/s instead of 192.
+- **Exports of some mono recordings never finished** with ffmpeg 9, and recording with a mono microphone could hang the same way. Mono sound is now
+  exported at 128 kbit/s and recorded at 160 instead of 192.
 - The rough cut of a second take overwrote the suggestions of the first, accepted ones included.
 - A take was lost when you selected another project before pressing Stop. The timer in the app stood still, and takes over a minute showed the wrong length.
 - `--language` was not passed on to whisper, pauses inside a sentence were not found, and pause cuts could clip the last word.
