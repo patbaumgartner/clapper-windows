@@ -16,6 +16,12 @@ public static class ToolLocator
     public static string? Whisper =>
         FromEnvironment("CLAPPER_WHISPER") ?? Find("whisper-cli") ?? Find("whisper-cpp");
 
+    /// <summary>Where <c>clapper setup</c>, the app and the installer put what they download. Deleting it is safe.</summary>
+    public static string ToolsDirectory =>
+        FromEnvironment("CLAPPER_TOOLS") ?? (OperatingSystem.IsWindows()
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Clapper", "tools")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".clapper", "tools"));
+
     /// <summary>Full path of <paramref name="name"/>, or null when it is nowhere to be found.</summary>
     public static string? Find(string name)
     {
@@ -40,11 +46,9 @@ public static class ToolLocator
         : OperatingSystem.IsMacOS() ? "brew install ffmpeg-full"
         : "sudo apt install ffmpeg";
 
-    /// <summary>Where to get whisper.cpp for this operating system.</summary>
+    /// <summary>How to get whisper.cpp on this operating system.</summary>
     public static string WhisperInstallHint =>
-        OperatingSystem.IsMacOS() ? "Install it with: brew install whisper-cpp"
-        : "Download whisper-bin for your system from the newest release named \"b…\" at "
-            + "https://github.com/ggml-org/whisper.cpp/releases, unpack it and add the folder with whisper-cli to PATH.";
+        OperatingSystem.IsMacOS() ? "Install it with: brew install whisper-cpp" : "Install it with: clapper setup whisper";
 
     private static string Resolve(string name, string environmentVariable) =>
         FromEnvironment(environmentVariable) ?? Find(name) ?? name;
@@ -86,5 +90,9 @@ public static class ToolLocator
             yield return "/opt/homebrew/bin";
             yield return "/usr/local/bin";
         }
+
+        // Last, so that a copy the user installed wins.
+        yield return Path.Combine(ToolsDirectory, "ffmpeg");
+        yield return Path.Combine(ToolsDirectory, "whisper");
     }
 }

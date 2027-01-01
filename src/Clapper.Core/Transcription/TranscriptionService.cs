@@ -75,23 +75,31 @@ public sealed class TranscriptionService(IProcessRunner runner, string? ffmpegPa
     }
 
     /// <summary>The model file to use, or an error that says where to get one.</summary>
-    public static string FindModel(string? name = null)
+    public static string FindModel(string? name = null) =>
+        TryFindModel(name) ?? throw new InvalidOperationException(
+            $"No whisper model{(name is null ? string.Empty : $" '{name}'")} found. Get one with: clapper setup whisper. "
+            + $"Or put another ggml model into {ModelDirectory}");
+
+    /// <summary>The model file to use, or null when there is none.</summary>
+    public static string? TryFindModel(string? name = null)
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string[] directories = [ModelDirectory, Path.Combine(home, "whisper.cpp", "models"), Path.Combine(AppContext.BaseDirectory, "models")];
+        string[] directories =
+        [
+            ModelDirectory,
+            Path.Combine(ToolLocator.ToolsDirectory, "models"),
+            Path.Combine(home, "whisper.cpp", "models"),
+            Path.Combine(AppContext.BaseDirectory, "models"),
+        ];
         var models = directories
             .Where(Directory.Exists)
             .SelectMany(d => Directory.EnumerateFiles(d, "ggml-*.bin"))
             .Where(f => !Path.GetFileName(f).Contains("for-tests", StringComparison.Ordinal))
             .ToList();
 
-        var match = name is null
+        return name is null
             ? models.MaxBy(f => new FileInfo(f).Length) // whisper models get better with size
             : models.FirstOrDefault(f => string.Equals(Path.GetFileNameWithoutExtension(f), name, StringComparison.OrdinalIgnoreCase));
-
-        return match ?? throw new InvalidOperationException(
-            $"No whisper model{(name is null ? string.Empty : $" '{name}'")} found. Download one, for example "
-            + $"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin, into {ModelDirectory}");
     }
 
     private ProcessResult RunOrExplain(string fileName, IEnumerable<string> arguments, string problem, CancellationToken cancellationToken)
