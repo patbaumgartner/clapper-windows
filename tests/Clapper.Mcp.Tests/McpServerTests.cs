@@ -512,6 +512,38 @@ public class McpServerTests : IDisposable
     }
 
     [Fact]
+    public void An_agent_proposes_sentence_cuts_and_camera_places_but_decides_nothing()
+    {
+        var (project, take) = SeedProjectWithTake();
+        JsonObject With(params (string, JsonNode)[] more)
+        {
+            var arguments = new JsonObject { ["projectId"] = project.Id, ["takeId"] = take.Id, ["reason"] = "Said twice." };
+            foreach (var (name, value) in more)
+            {
+                arguments[name] = value;
+            }
+
+            return arguments;
+        }
+
+        var withoutCamera = CallTool("propose_camera", With(("start", 1), ("end", 5), ("place", "full")));
+        Assert.Contains("without a camera", withoutCamera.ToJsonString());
+        (take.CameraFile, take.SourceWidth, take.SourceHeight) = ("camera.mp4", 1920, 1080);
+        _store.SaveTake(project.Id, take);
+
+        Assert.StartsWith("1. [", CallTool("get_sentences", With())["content"]![0]!["text"]!.GetValue<string>());
+        Assert.False(CallTool("propose_sentence_cuts", With(("sentences", "1")))["isError"]!.GetValue<bool>());
+        Assert.False(CallTool("propose_camera", With(("start", 1), ("end", 5), ("place", "0.3,0.6"), ("size", 0.5)))["isError"]!.GetValue<bool>());
+        Assert.True(CallTool("propose_camera", With(("start", 1), ("end", 5), ("place", "moon")))["isError"]!.GetValue<bool>());
+        Assert.True(CallTool("propose_sentence_cuts", With(("sentences", "99")))["isError"]!.GetValue<bool>());
+
+        var proposals = _store.ListProposals(project.Id);
+        Assert.Equal([EditKind.Camera, EditKind.Cut], proposals.Select(p => p.Kind).OrderDescending());
+        Assert.All(proposals, p => Assert.Equal(EditStatus.Proposed, p.Status));
+        Assert.Equal(0.5, proposals.Single(p => p.Kind == EditKind.Camera).Region!.Value.Height, 0.001);
+    }
+
+    [Fact]
     public void Log_event_appends_masked_events_to_the_log()
     {
         var (project, take) = SeedProjectWithTake();
@@ -574,7 +606,7 @@ public class McpServerTests : IDisposable
         Assert.Contains("propose_chapter", names);
         Assert.Contains("log_event", names);
         Assert.Contains("flag_retake", names);
-        Assert.Equal(24, names.Count); // docs/mcp-tools.md lists every one of them
+        Assert.Equal(27, names.Count); // docs/mcp-tools.md lists every one of them
     }
 
     private JsonNode CallTool(string name, JsonObject arguments) =>

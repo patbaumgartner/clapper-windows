@@ -20,12 +20,12 @@ public static class ClapperTools
 {
     /// <summary>Instructions shown to agents when they connect.</summary>
     public const string Instructions = """
-        Clapper records coding tutorials and keeps an event log of what happened while you recorded.
-        Workflow: list_projects, then get_transcript and get_event_log to understand a take, then propose edits
-        (propose_cut, propose_speed_up, propose_zoom, propose_blur, propose_chapter, propose_title) or run rough_cut
+        Clapper records tutorials and lectures and keeps an event log of what happened while the user recorded.
+        Workflow: list_projects, then get_sentences and get_event_log to understand a take, then propose edits
+        (propose_sentence_cuts, propose_cut, propose_speed_up, propose_zoom, propose_blur, propose_camera, propose_chapter, propose_title) or run rough_cut
         for an automatic first pass. Every proposal waits for the user to accept it - never apply anything yourself.
         Use log_event to record what happened (a file:line you edited, a command you ran) so the event log stays
-        complete. Look at the screen with get_frame before proposing a zoom or blur. export_video renders the accepted plan, embeds chapters and can render several profiles at once.
+        complete. Look at the screen with get_frame before proposing a zoom, a blur or a place for the camera. export_video renders the accepted plan, embeds chapters and can render several profiles at once.
         Secrets in the event log are masked before they reach disk.
         """;
 
@@ -44,6 +44,11 @@ public static class ClapperTools
                     ("projectId", ToolArgs.StringProperty("Project id."), true),
                     ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false)),
                 ctx.GetTranscript),
+            new Tool("get_sentences", "What was said, one numbered sentence per line with its time; the easiest way to read a take and to decide which sentences should go.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false)),
+                ctx.GetSentences),
             new Tool("get_event_log", "What happened during the recording: terminal commands with exit codes, focus changes, typing and click counts, markers. Secrets are already masked.",
                 ToolArgs.ObjectSchema(
                     ("projectId", ToolArgs.StringProperty("Project id."), true),
@@ -98,6 +103,23 @@ public static class ClapperTools
                     ("height", ToolArgs.NumberProperty("Region height, 0..1."), true),
                     ("reason", ToolArgs.StringProperty("Why; shown to the user."), true)),
                 ctx.ProposeBlur),
+            new Tool("propose_camera", "Proposes where the person is in the picture during a time range, for takes with a camera: a round picture in a corner or anywhere else, the whole frame (introductions, questions to the audience), or hidden (when it covers something). Moves glide smoothly. Outside of these ranges the camera stays in the corner the export picks.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id."), true),
+                    ("start", ToolArgs.NumberProperty("Start seconds in the take."), true),
+                    ("end", ToolArgs.NumberProperty("End seconds in the take."), true),
+                    ("place", ToolArgs.StringProperty("bottomRight, bottomLeft, topRight, topLeft, center, full, hidden, or the middle of the circle as two shares of the picture, e.g. \"0.3,0.6\"."), true),
+                    ("size", ToolArgs.NumberProperty("Diameter as a share of the picture's shorter side, 0.08 to 1. Default 0.25."), false),
+                    ("reason", ToolArgs.StringProperty("Why; shown to the user."), true)),
+                ctx.ProposeCamera),
+            new Tool("propose_sentence_cuts", "Proposes cutting whole sentences by their number in get_sentences. Better than propose_cut for speech: the cut falls into the pauses, so nothing of the neighbors is clipped.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id."), true),
+                    ("sentences", ToolArgs.StringProperty("Numbers and ranges, e.g. \"3,7-9\"."), true),
+                    ("reason", ToolArgs.StringProperty("Why; shown to the user."), true)),
+                ctx.ProposeSentenceCuts),
             new Tool("propose_chapter", "Proposes a chapter marker at a point in time. Chapters are embedded into exported MP4s (mapped to output time) and printed as YouTube description lines by `clapper chapters --youtube`.",
                 ToolArgs.ObjectSchema(
                     ("projectId", ToolArgs.StringProperty("Project id."), true),
@@ -283,6 +305,15 @@ public static class ClapperTools
             return ToolOutcome.Ok(payload.ToJsonString());
         }
 
+        public ToolOutcome GetSentences(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+            var plan = Store.LoadPlan(project.Id).Where(e => e.TakeId == take.Id).ToList();
+            var lines = ReadSentences(project, take).Select(s => string.Create(CultureInfo.InvariantCulture,
+                $"{s.Number}. [{s.Start:0.0}-{s.End:0.0}s]{(s.Words.All(w => Sentences.IsCut(w, plan)) ? " (cut)" : string.Empty)} {s.Text}"));
+            return ToolOutcome.Ok(string.Join('\n', lines));
+        }
+
         public ToolOutcome GetEventLog(JsonNode? args)
         {
             var (project, take) = ResolveTake(args);
@@ -408,6 +439,56 @@ public static class ClapperTools
 
             var proposal = SaveProposal(project, take, kind, start, end, reason, p => p.Region = region);
             return ToolOutcome.Ok($"Proposed {kind.ToString().ToLowerInvariant()} {proposal.Start:0.0}-{proposal.End:0.0}s: {reason}. Awaiting the user.");
+        }
+
+        public ToolOutcome ProposeCamera(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+            if (string.IsNullOrEmpty(take.CameraFile))
+            {
+                throw new ToolParameterException($"Take '{take.Id}' was recorded without a camera.");
+            }
+
+            var reason = ToolArgs.GetString(args, "reason");
+            var (look, region) = Explain(() => CameraPlaces.Parse(
+                ToolArgs.GetString(args, "place"), ToolArgs.GetDoubleOrNull(args, "size"), take.SourceWidth, take.SourceHeight));
+            var proposal = SaveProposal(project, take, EditKind.Camera, ToolArgs.GetDouble(args, "start"), ToolArgs.GetDouble(args, "end"), reason,
+                p => (p.Camera, p.Region) = (look, region));
+            return ToolOutcome.Ok($"Proposed camera {proposal.Start:0.0}-{proposal.End:0.0}s: {reason}. Awaiting the user.");
+        }
+
+        public ToolOutcome ProposeSentenceCuts(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+            var reason = ToolArgs.GetString(args, "reason");
+            var change = Explain(() => Sentences.Cut(
+                ReadSentences(project, take), Sentences.ParseNumbers(ToolArgs.GetString(args, "sentences")),
+                Store.ListProposals(project.Id), take.Id, take.DurationSeconds));
+            foreach (var cut in change.Saved)
+            {
+                SaveProposal(project, take, EditKind.Cut, cut.Start, cut.End, $"{reason} {cut.Reason}");
+            }
+
+            return ToolOutcome.Ok(change.IsEmpty
+                ? "These sentences are cut already."
+                : $"Proposed {change.Saved.Count} cut(s): {reason}. Awaiting the user.");
+        }
+
+        private IReadOnlyList<Sentence> ReadSentences(Project project, TakeMeta take) =>
+            Sentences.Split(Store.LoadTranscript(project.Id, take.Id)
+                ?? throw new ToolParameterException($"Take '{take.Id}' has no transcript yet. Run transcribe first."));
+
+        /// <summary>A wrong value from the agent comes back as an explanation it can act on.</summary>
+        private static T Explain<T>(Func<T> read)
+        {
+            try
+            {
+                return read();
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                throw new ToolParameterException(ex.Message);
+            }
         }
 
         public ToolOutcome ProposeChapter(JsonNode? args)
