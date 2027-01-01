@@ -59,7 +59,7 @@ public sealed partial class TranscriptionService(IProcessRunner runner, string? 
                 "The audio could not be extracted", cancellationToken);
 
             // -ojf writes a time for every token; that is where word timings come from.
-            RunOrExplain(whisper, ["-m", model, "-f", workFile + ".wav", "-l", language, "-ojf", "-of", workFile],
+            RunOrExplain(whisper, ["-m", model, "-f", workFile + ".wav", "-l", language, "-ojf", "-of", workFile, .. TellWords(whisper, project)],
                 "whisper failed", cancellationToken, line =>
                 {
                     if (take.DurationSeconds > 0 && HeardUntil(line) is { } heard)
@@ -81,6 +81,19 @@ public sealed partial class TranscriptionService(IProcessRunner runner, string? 
             File.Delete(workFile + ".wav");
             File.Delete(workFile + ".json");
         }
+    }
+
+    /// <summary>The names and terms of the project, for the whole take where whisper can do that, else for its first half minute.</summary>
+    private IEnumerable<string> TellWords(string whisper, Project project)
+    {
+        if (KnownWords.Prompt(project) is not { } prompt)
+        {
+            return [];
+        }
+
+        const string forAll = "--carry-initial-prompt";
+        var help = runner.Run(whisper, ["--help"], timeout: TimeSpan.FromSeconds(30));
+        return (help.StdOut + help.StdErr).Contains(forAll, StringComparison.Ordinal) ? ["--prompt", prompt, forAll] : ["--prompt", prompt];
     }
 
     /// <summary>The model file to use, or an error that says where to get one.</summary>

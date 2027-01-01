@@ -121,6 +121,9 @@ each recording by themselves, and long builds are sped up instead of cut.
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp). The installer fetches it; otherwise press **Install** in the app or run `clapper setup whisper` (200 MB).
 **Suggest edits** then listens to the take first. On a laptop that can take almost as long as the recording itself, so start it and get a coffee.
 
+**Teach it your words.** Names and terms such as Scrum or Kubernetes are heard right more often when Clapper knows them. Enter them above **Turn speech into
+text**, or run `clapper words <project> --add "Scrum, Kubernetes"`. What you correct in the text joins them, so keep the lectures of a course in one project.
+
 **Speak your language.** German, French, Italian, Spanish, Japanese and about 90 more work out of the box, with the filler words and the punctuation of the
 language for the larger ones. The language is detected from the first half minute. If that goes wrong, click the language under the text and choose it, or run `clapper transcribe <project> --language de`.
 Dialects, Swiss German among them, are written down in the standard language, with more mistakes.

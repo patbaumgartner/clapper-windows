@@ -60,7 +60,7 @@ Every suggestion carries a `reason` that the user reads next to it.
 |---|---|---|
 | `create_project` | `name` | |
 | `import_video` | `projectId`, `videoPath`, `title?`, `cameraPath?` | Copies the file; the original stays |
-| `transcribe` | `projectId`, `takeId?`, `language?` | Runs whisper.cpp on this machine. Takes minutes for a long take |
+| `transcribe` | `projectId`, `takeId?`, `language?`, `words?` | Runs whisper.cpp on this machine. Takes minutes for a long take |
 | `export_video` | `projectId`, `takeId?` or `takeIds?`, `profile?` or `profiles?`, `captions?`, `camera?`, `background?`, `cleanVoice?`, `outputPath?` | Renders the accepted edits |
 
 `takeIds` is a list such as `["take-2", "take-1"]`: these takes become one video, in this order, each with its own accepted edits. Without accepted chapters,

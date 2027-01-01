@@ -293,6 +293,9 @@ public class CliEndToEndTests : IDisposable
         Assert.Contains("is nowhere", RunCli("correct", projectId, "--replace", "scrum", "--with", "Kanban").StdOut);
 
         Assert.Equal("Welcome. I lost my notes. Kanban works.", string.Join(' ', store.LoadTranscript(projectId, store.ListTakes(projectId)[0].Id)!.Words.Select(w => w.Text)));
+        Assert.Equal("Kanban", RunCli("words", projectId).StdOut.Trim());
+        Assert.Equal("Kanban, Spring Boot", RunCli("words", projectId, "--add", "Spring Boot").StdOut.Trim());
+        Assert.Equal("Spring Boot", RunCli("words", projectId, "--remove", "kanban").StdOut.Trim());
         Assert.Contains("There is no sentence 9", RunCli("correct", projectId, "--sentence", "9", "--text", "x").StdErr);
         Assert.Contains("Usage: clapper correct", RunCli("correct", projectId, "--sentence", "2").StdErr);
     }

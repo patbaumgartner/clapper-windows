@@ -76,6 +76,9 @@ public sealed class Project
     /// <summary>Optional brand kit applied at export time (colors, logo, lower thirds).</summary>
     public string? BrandKitId { get; set; }
 
+    /// <summary>Names and terms that come up, so that speech to text hears them right.</summary>
+    public List<string>? Words { get; set; }
+
     public static Project FromJson(string json) =>
         System.Text.Json.JsonSerializer.Deserialize<Project>(json, ClapperJson.Options)
             ?? throw new InvalidDataException("Project could not be parsed.");

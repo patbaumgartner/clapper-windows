@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Clapper learns your words.** Names and terms you correct in the text are remembered for the project, and the next take is heard right. Or enter them
+  before, above **Turn speech into text**. Also `clapper words`, and `words` in the `transcribe` tool for agents.
+- Listening to a take and looking for slides show how far they are.
+
 ## [0.5.0] - 2027-01-01
 
 Speak your own language, correct what was misheard, and get a chapter for every slide.

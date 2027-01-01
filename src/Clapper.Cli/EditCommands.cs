@@ -4,6 +4,7 @@ using PatBaumgartner.Clapper.Core.Editing;
 using PatBaumgartner.Clapper.Core.Runtime;
 using PatBaumgartner.Clapper.Core.Slides;
 using PatBaumgartner.Clapper.Core.Storage;
+using PatBaumgartner.Clapper.Core.Transcription;
 
 namespace PatBaumgartner.Clapper.Cli;
 
@@ -85,6 +86,7 @@ public static partial class CliApp
             if (count > 0)
             {
                 store.SaveTranscript(project.Id, take.Id, corrected);
+                KnownWords.Learn(store, project.Id, new Misheard(wrong, right));
             }
 
             stdout.WriteLine(count == 0 ? $"“{wrong}” is nowhere in this take." : $"Corrected {count} time{(count == 1 ? string.Empty : "s")}.");
@@ -96,8 +98,28 @@ public static partial class CliApp
             throw new InvalidOperationException($"Usage: clapper {usage}");
         }
 
-        store.SaveTranscript(project.Id, take.Id, Corrections.Sentence(transcript, number, text));
+        var after = Corrections.Sentence(transcript, number, text);
+        store.SaveTranscript(project.Id, take.Id, after);
+        KnownWords.Learn(store, project.Id, Corrections.Find(Sentences.Split(transcript)[number - 1].Text, text));
         stdout.WriteLine($"Corrected sentence {number}. The captions of the next export say it this way.");
+        return 0;
+    }
+
+    private static int Words(string[] args, TextWriter stdout)
+    {
+        var options = Options.Parse(args);
+        var store = StoreFor(options);
+        var project = RequireProject(store, options.RequirePositional(0, "words <projectId> [--add \"Scrum, Kubernetes\"] [--remove Scrum]"));
+        KnownWords.Add(store, project.Id, KnownWords.Parse(options.Value("add")));
+        project = RequireProject(store, project.Id);
+        if (KnownWords.Parse(options.Value("remove")) is { Count: > 0 } removed)
+        {
+            KnownWords.Set(store, project, [.. (project.Words ?? []).Except(removed, StringComparer.OrdinalIgnoreCase)]);
+        }
+
+        stdout.WriteLine(project.Words is { Count: > 0 } words
+            ? string.Join(", ", words)
+            : $"No names or terms yet. Add some before you transcribe: clapper words {project.Id} --add \"Scrum, Kubernetes\"");
         return 0;
     }
 

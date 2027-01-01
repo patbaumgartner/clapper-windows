@@ -70,6 +70,7 @@ public static partial class CliApp
                 "events" => Events(args[1..], stdout),
                 "frame" => Frame(args[1..], stdout, stderr),
                 "chapters" => Chapters(args[1..], stdout),
+                "words" => Words(args[1..], stdout),
                 "slides" => Slides(args[1..], stdout),
                 "brandkit" => BrandKit(args[1..], stdout),
                 "export" => Export(args[1..], stdout, stderr),
@@ -1070,6 +1071,7 @@ public static partial class CliApp
             What happened:
               ingest <projectId> [--take <id>]        Bring in events from the shell hook and VS Code
               log <projectId> [--take <id>]           Add one event [--kind command] [--command "…"] [--time 12]
+              words <projectId> [--add "Scrum, XP"]   Names and terms to listen for [--remove Scrum]
               events <projectId> [--take <id>]        Show the event log [--kind command] [--since 10] [--until 30]
               transcribe <projectId> [--take <id>]    Speech to text with whisper.cpp [--language de] [--model ggml-small]
 

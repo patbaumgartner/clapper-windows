@@ -226,7 +226,8 @@ public static class ClapperTools
                 ToolArgs.ObjectSchema(
                     ("projectId", ToolArgs.StringProperty("Project id."), true),
                     ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false),
-                    ("language", ToolArgs.StringProperty("Spoken language such as en or de. Detected when omitted."), false)),
+                    ("language", ToolArgs.StringProperty("Spoken language such as en or de. Detected when omitted."), false),
+                    ("words", ToolArgs.StringProperty("Names and terms that come up, with commas, e.g. from the slides: \"Scrum, Kubernetes\". They are heard right more often, and are remembered for the project."), false)),
                 ctx.Transcribe),
             new Tool("create_project", "Creates an empty project.",
                 ToolArgs.ObjectSchema(("name", ToolArgs.StringProperty("Project name."), true)),
@@ -509,6 +510,7 @@ public static class ClapperTools
                 if (count > 0)
                 {
                     Store.SaveTranscript(project.Id, take.Id, everywhere);
+                    KnownWords.Learn(Store, project.Id, new Misheard(wrong, right));
                 }
 
                 return ToolOutcome.Ok($"Corrected \"{wrong}\" to \"{right}\" in {count} place(s).");
@@ -519,7 +521,9 @@ public static class ClapperTools
                 throw new ToolParameterException("Give sentence and text, or wrong and right.");
             }
 
-            Store.SaveTranscript(project.Id, take.Id, Explain(() => Corrections.Sentence(transcript, (int)number, text)));
+            var corrected = Explain(() => Corrections.Sentence(transcript, (int)number, text));
+            Store.SaveTranscript(project.Id, take.Id, corrected);
+            KnownWords.Learn(Store, project.Id, Corrections.Find(Sentences.Split(transcript)[(int)number - 1].Text, text));
             return ToolOutcome.Ok($"Corrected sentence {(int)number}. Read get_sentences again before the next one; the numbers can move.");
         }
 
@@ -824,6 +828,7 @@ public static class ClapperTools
         public ToolOutcome Transcribe(JsonNode? args)
         {
             var (project, take) = ResolveTake(args);
+            KnownWords.Add(Store, project.Id, KnownWords.Parse(ToolArgs.GetStringOrNull(args, "words")));
             var transcript = new TranscriptionService(new ProcessRunner(), Exporter.FfmpegPath).Transcribe(
                 Store, project.Id, take.Id, new TranscriptionOptions { Language = ToolArgs.GetStringOrNull(args, "language") ?? "auto" });
             return ToolOutcome.Ok($"Transcribed {transcript.Words.Count} words (language: {transcript.Language}). Read them with get_transcript, or run rough_cut.");

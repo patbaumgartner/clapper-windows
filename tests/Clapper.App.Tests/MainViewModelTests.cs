@@ -489,6 +489,7 @@ public sealed class MainViewModelTests : IDisposable
         Assert.Equal(["Scrum is fun.", "We like scram.", "Bye now."], review.SpokenSentences.Select(s => s.Sentence.Text));
         Assert.Same(last, review.SpokenSentences[2]);
         Assert.Equal("“Scram” is in 1 more place.", _main.Notice);
+        Assert.Equal("Scrum", review.Words);
 
         _main.NoticeActionCommand.Execute(null);
         Assert.Equal("We like Scrum.", review.SpokenSentences[1].Sentence.Text);

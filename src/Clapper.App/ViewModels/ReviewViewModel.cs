@@ -164,6 +164,23 @@ public sealed class ReviewViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowsNoText));
     }
 
+    /// <summary>Names and terms of the project, as one text with commas.</summary>
+    public string Words
+    {
+        get => _main.SelectedProject is { } project ? string.Join(", ", _store.LoadProject(project.Id)?.Words ?? []) : string.Empty;
+        set
+        {
+            _main.Try(() =>
+            {
+                if (_main.SelectedProject is { } selected && _store.LoadProject(selected.Id) is { } project)
+                {
+                    KnownWords.Set(_store, project, KnownWords.Parse(value));
+                }
+            });
+            OnPropertyChanged();
+        }
+    }
+
     private const string ListeningText = "Listening to your take. This stays on your PC.";
 
     private TranscriptionOptions Listening => new() { Language = SpokenLanguage };
@@ -293,7 +310,14 @@ public sealed class ReviewViewModel : ObservableObject
         }
 
         Correct(transcript => Corrections.Sentence(transcript, sentence.Number, after));
-        if (Corrections.Find(before, after) is { } misheard && LoadTranscript() is { } now
+        var found = Corrections.Find(before, after);
+        if (_main.SelectedProject is { } project)
+        {
+            _main.Try(() => KnownWords.Learn(_store, project.Id, found));
+            OnPropertyChanged(nameof(Words));
+        }
+
+        if (found is { } misheard && LoadTranscript() is { } now
             && Corrections.Everywhere(now, misheard).Count is > 0 and var more)
         {
             _main.Notify($"“{misheard.Wrong}” is in {more} more place{(more == 1 ? string.Empty : "s")}.", "Correct them too",
@@ -416,7 +440,7 @@ public sealed class ReviewViewModel : ObservableObject
         _selected = Items.FirstOrDefault(i => i.Id == selectedId);
         foreach (var name in new[]
         {
-            nameof(Selected), nameof(WaitingCount), nameof(HasItems), nameof(HasWaiting), nameof(HasChapters),
+            nameof(Selected), nameof(Words), nameof(WaitingCount), nameof(HasItems), nameof(HasWaiting), nameof(HasChapters),
             nameof(HasTranscript), nameof(Summary), nameof(OutputDuration), nameof(CanShowText), nameof(ShowsText), nameof(ShowsEdits),
             nameof(ShowsNoEdits), nameof(ShowsSentences), nameof(ShowsNoText), nameof(CanAcceptAll), nameof(ShowsChapters), nameof(OffersSlides), nameof(SentenceAction),
         })
