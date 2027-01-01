@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows
 - **A new desktop app.** A player shows the take the way the finished video will look, with cuts, speed-ups, zooms, titles and your camera. Below it a
   timeline with one color per kind of edit, beside it suggestions you accept or keep as is. Add your own edits, drop videos into the window, watch an
   agent's suggestions arrive. Light and dark, following Windows.
+- **Edits you can move.** Drag the edges of an edit or the dot of a chapter, take anything back with Ctrl+Z, review with Enter and Delete.
 - **A small recording control** that stays on top and is left out of the video: chapters, slips, stop, each with a shortcut.
 - **Full frame rate on large screens.** The graphics card records and encodes; a 3840 × 2400 screen went from about 6 to 30 frames per second.
 - **Captions** as SRT or VTT, or in the picture, in step with the edits.

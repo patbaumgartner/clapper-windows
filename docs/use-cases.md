@@ -34,7 +34,9 @@ What Clapper does, and which test shows it. ✅ works and is tested, 🚧 is pla
 | ✅ | Accept, refuse and undo, one by one or all at once; decisions survive a new rough cut | `ProjectStoreTests`, `CliEndToEndTests.Accept_all…` |
 | ✅ | See each suggestion in the preview before deciding | `Clapper.App/Views/PlayerView`, by hand |
 | ✅ | Add your own cut, speed-up, zoom, hidden area, title or chapter | `MainViewModelTests.Verdicts_change…`, `A_new_edit_stays_inside…` |
-| 🚧 | Move the edges of an edit on the timeline | |
+| ✅ | Move the edges of an edit, or a chapter, on the timeline | `TimelineTests`, `MainViewModelTests.An_edit_cannot_be_moved…` |
+| ✅ | Take back any change and do it again | `MainViewModelTests.Every_change_can_be_taken_back…` |
+| ✅ | Review by keyboard | `MainViewModelTests.Deciding_by_keyboard…` |
 
 ## Export
 

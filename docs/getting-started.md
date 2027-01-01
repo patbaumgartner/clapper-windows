@@ -46,7 +46,18 @@ It lists what works and how to get what is missing.
 4. Press **Suggest edits**. Select a suggestion to see it in the preview, then accept it or keep things as they are.
 5. Press **Export**.
 
-Space plays and pauses, the arrow keys move by a second. **Add an edit** makes your own cut, speed-up, zoom, hidden area,
+To change when an edit starts or ends, select it and drag its edges on the timeline. Chapters can be dragged by their dot.
+
+| Key | What it does |
+|---|---|
+| Space | Play or pause |
+| ← → | Move by a second |
+| ↑ ↓, then Enter or Delete | In the list of edits: pick one, then accept it or leave it out. The next one that waits is selected. |
+| I, O | Start or end the selected edit at the playhead |
+| Ctrl+Z, Ctrl+Y | Take a change back, do it again |
+| Esc | Cancel a drag, close what is open |
+
+**Add an edit** makes your own cut, speed-up, zoom, hidden area,
 title or chapter; for a zoom or a hidden area, drag the frame on the video.
 
 If the app or the PC goes down while recording, the next start brings the take back. At most the last 15 minutes are lost.
