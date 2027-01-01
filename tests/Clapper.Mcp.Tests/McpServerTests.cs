@@ -614,7 +614,7 @@ public class McpServerTests : IDisposable
         Assert.Contains("propose_chapter", names);
         Assert.Contains("log_event", names);
         Assert.Contains("flag_retake", names);
-        Assert.Equal(28, names.Count); // docs/mcp-tools.md lists every one of them
+        Assert.Equal(29, names.Count); // docs/mcp-tools.md lists every one of them
     }
 
     private JsonNode CallTool(string name, JsonObject arguments) =>

@@ -7,6 +7,7 @@ using PatBaumgartner.Clapper.Core.Editing;
 using PatBaumgartner.Clapper.Core.Export;
 using PatBaumgartner.Clapper.Core.Runtime;
 using PatBaumgartner.Clapper.Core.Stats;
+using PatBaumgartner.Clapper.Core.Slides;
 using PatBaumgartner.Clapper.Core.Storage;
 using PatBaumgartner.Clapper.Core.Transcription;
 
@@ -136,6 +137,11 @@ public static class ClapperTools
                     ("at", ToolArgs.NumberProperty("Chapter time in seconds."), true),
                     ("title", ToolArgs.StringProperty("Chapter title."), true)),
                 ctx.ProposeChapter),
+            new Tool("find_slides", "Finds every new slide in a recorded presentation and proposes a chapter for each, named after the title on the slide on Windows and numbered elsewhere. Look at numbered ones with get_frame and propose better names with propose_chapter. Not useful for coding tutorials. Takes minutes for a long take.",
+                ToolArgs.ObjectSchema(
+                    ("projectId", ToolArgs.StringProperty("Project id."), true),
+                    ("takeId", ToolArgs.StringProperty("Take id; omit when the project has a single take."), false)),
+                ctx.FindSlides),
             new Tool("propose_title", "Proposes a title overlay (a lower third) with text over a time range — e.g. the section name while it plays. Rendered with the project's brand colors.",
                 ToolArgs.ObjectSchema(
                     ("projectId", ToolArgs.StringProperty("Project id."), true),
@@ -481,6 +487,16 @@ public static class ClapperTools
             return ToolOutcome.Ok(change.IsEmpty
                 ? "These sentences are cut already."
                 : $"Proposed {change.Saved.Count} cut(s): {reason}. Awaiting the user.");
+        }
+
+        public ToolOutcome FindSlides(JsonNode? args)
+        {
+            var (project, take) = ResolveTake(args);
+            var chapters = Explain(() => new SlideChapters(new ProcessRunner(), Exporter.FfmpegPath).Suggest(Store, project.Id, take));
+            return ToolOutcome.Ok(chapters.Count == 0
+                ? "No new slides found."
+                : $"Proposed {chapters.Count} chapters. Awaiting the user.\n" + string.Join('\n', chapters.Select(c =>
+                    string.Create(CultureInfo.InvariantCulture, $"{c.Id} {c.Start:0.0}s {c.Text}"))));
         }
 
         public ToolOutcome CorrectTranscript(JsonNode? args)

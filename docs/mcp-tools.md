@@ -1,6 +1,6 @@
 # MCP tools
 
-`clapper mcp` serves these 28 tools over standard input and output. They work on the same files as the app and the command line.
+`clapper mcp` serves these 29 tools over standard input and output. They work on the same files as the app and the command line.
 
 - **Times** are seconds from the start of the take. Numbers may be sent as numbers or as text.
 - **Regions** (`x`, `y`, `width`, `height`) are fractions of the frame from 0 to 1. A region that sticks out of the frame is refused.
@@ -30,6 +30,7 @@ Every suggestion carries a `reason` that the user reads next to it.
 |---|---|---|
 | `rough_cut` | `projectId`, `takeId?`, `autoApprove?` | The built-in first pass. `autoApprove` accepts everything; only for users who asked for that |
 | `propose_cut` | `projectId`, `takeId`, `start`, `end`, `reason` | Removing a part |
+| `find_slides` | `projectId`, `takeId?` | A chapter for every slide, named after its title on Windows |
 | `correct_transcript` | `projectId`, `takeId?`, `sentence?`, `text?`, `wrong?`, `right?` | Puts right what was misheard: one sentence, or a word everywhere. Applies at once, so ask first |
 | `propose_sentence_cuts` | `projectId`, `takeId`, `sentences`, `reason` | Removing whole sentences by number, such as `3,7-9`. The cut falls into the pauses |
 | `propose_speed_up` | …, `speed?` | Playing a part faster, 4x by default. Right for builds and test runs |

@@ -1,6 +1,8 @@
 using System.Globalization;
 using PatBaumgartner.Clapper.Core.Domain;
 using PatBaumgartner.Clapper.Core.Editing;
+using PatBaumgartner.Clapper.Core.Runtime;
+using PatBaumgartner.Clapper.Core.Slides;
 using PatBaumgartner.Clapper.Core.Storage;
 
 namespace PatBaumgartner.Clapper.Cli;
@@ -96,6 +98,26 @@ public static partial class CliApp
 
         store.SaveTranscript(project.Id, take.Id, Corrections.Sentence(transcript, number, text));
         stdout.WriteLine($"Corrected sentence {number}. The captions of the next export say it this way.");
+        return 0;
+    }
+
+    private static int Slides(string[] args, TextWriter stdout)
+    {
+        var options = Options.Parse(args);
+        var store = StoreFor(options);
+        var project = RequireProject(store, options.RequirePositional(0, "slides <projectId> [--take <id>]"));
+        var take = ResolveTake(store, project, options.Value("take"));
+
+        stdout.WriteLine("Looking for slides. A long take needs a few minutes…");
+        var chapters = new SlideChapters(new ProcessRunner(), options.Value("ffmpeg")).Suggest(store, project.Id, take);
+        foreach (var chapter in chapters)
+        {
+            stdout.WriteLine($"  {chapter.Id}  {Clock(chapter.Start),7}  {chapter.Text}");
+        }
+
+        stdout.WriteLine(chapters.Count == 0
+            ? "No new slides found."
+            : $"{chapters.Count} chapters suggested. Take them with: clapper accept {project.Id} {chapters[0].Id} …  or --all");
         return 0;
     }
 

@@ -70,6 +70,7 @@ public static partial class CliApp
                 "events" => Events(args[1..], stdout),
                 "frame" => Frame(args[1..], stdout, stderr),
                 "chapters" => Chapters(args[1..], stdout),
+                "slides" => Slides(args[1..], stdout),
                 "brandkit" => BrandKit(args[1..], stdout),
                 "export" => Export(args[1..], stdout, stderr),
                 "transcribe" => Transcribe(args[1..], stdout),
@@ -617,6 +618,7 @@ public static partial class CliApp
             }
 
             stdout.WriteLine($"No chapters yet. Propose one with: clapper log {project.Id} --take {take.Id} --kind marker --label chapter --text \"Intro\"");
+            stdout.WriteLine($"With slides, each can be one: clapper slides {project.Id} --take {take.Id}");
             stdout.WriteLine("…or ask your agent (propose_chapter over MCP), then accept it like any other proposal.");
             return 0;
         }
@@ -1088,6 +1090,7 @@ public static partial class CliApp
                   --place <corner>|center|full|hidden A corner is bottomRight, bottomLeft, topRight or topLeft
                   --place 0.3,0.6                     Anywhere: the middle of the circle, as shares of the picture
                   --size 0.4                          Share of the height of the picture (default 0.25)
+              slides <projectId> [--take <id>]        Suggest a chapter for every slide
               chapters <projectId> [--youtube]        Chapters in the time of the finished video [--all-takes]
               captions <projectId> [--vtt] [--out f]  Captions in the time of the finished video
               frame <projectId> --time <s> [--out f]  Save one frame as PNG
